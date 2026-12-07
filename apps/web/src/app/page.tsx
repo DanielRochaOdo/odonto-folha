@@ -960,16 +960,22 @@ export default function PaginaInicial() {
                   </div>
                 </div>
               </details>}
-              <div className="rolagem-tabela"><table className="tabela-principal">
+              <p id="orientacao-rolagem-consolidacao" className="orientacao-tabela">
+                Role dentro da tabela para consultar os valores. O funcionário e os títulos dos campos permanecem visíveis.
+              </p>
+              <div className="rolagem-tabela rolagem-consolidacao" role="region" tabIndex={0}
+                aria-label="Lançamentos por funcionário" aria-describedby="orientacao-rolagem-consolidacao">
+                <table className="tabela-principal">
                 <thead><tr>
                   <th scope="col">Funcionário</th>
-                  {consolidado.colunas.map(c => <th key={c.id}
+                  {consolidado.colunas.map(c => <th key={c.id} scope="col"
                     className={c.origem === 'BENEFICIO' ? 'th-beneficio' : 'th-comissao'}>
                     {c.grupoNome}<span>{c.nome}</span></th>)}
-                  <th>Total aritmético</th><th>Ação</th>
+                  <th scope="col">Total aritmético</th>
                 </tr></thead>
                 <tbody>{linhasConsolidacaoPagina.map(({ linha }) => (
-                    <tr key={linha.funcionario.id}>
+                    <tr key={linha.funcionario.id}
+                      className={editando === linha.funcionario.id ? 'linha-em-edicao' : undefined}>
                       <td className="celula-funcionario-fixa">
                         <article className="cartao-dados-funcionario">
                           <div className="cabecalho-dados-funcionario">
@@ -981,6 +987,21 @@ export default function PaginaInicial() {
                               <span>Nome</span><strong title={linha.funcionario.nome}>{linha.funcionario.nome}</strong>
                             </div>
                           </div>
+                          <div className="acoes-funcionario-consolidacao">
+                            <span>{editando === linha.funcionario.id ? 'Em edição' : 'Lançamentos do funcionário'}</span>
+                            <button type="button" className="botao-editar" disabled={salvando || !!consolidado.fechadaEm}
+                              aria-label={(editando === linha.funcionario.id ? 'Concluir edição de ' : 'Editar linha de ') + linha.funcionario.nome}
+                              aria-pressed={editando === linha.funcionario.id}
+                              onClick={() => setEditando(editando === linha.funcionario.id ? null : linha.funcionario.id)}>
+                              <PencilSquareIcon className="icone-inline" aria-hidden="true" />
+                              {editando === linha.funcionario.id ? 'Concluir' : 'Editar'}
+                            </button>
+                          </div>
+                          <p className="empresa-funcionario-consolidacao">
+                            {consolidado.nomes.empresas[linha.funcionario.empresaContratanteId] ?? 'Empresa não identificada'}
+                          </p>
+                          <details className="detalhes-funcionario-consolidacao">
+                          <summary>Dados cadastrais e salário</summary>
                           <dl className="grade-dados-funcionario">
                             <div className="dado-funcionario">
                               <dt>Empresa Contratante</dt>
@@ -1015,6 +1036,7 @@ export default function PaginaInicial() {
                               </dd>
                             </div>
                           </dl>
+                          </details>
                         </article>
                       </td>
                       {consolidado.colunas.map(c => {
@@ -1027,7 +1049,9 @@ export default function PaginaInicial() {
                         return <td key={c.id} className="celula-dinamica">
                           {alteravel ? (
                             <span className="editor-valor-mascarado">
-                            <input aria-label={(c.campoOrigemDesconto ? c.nome + ' percentual de ' : c.nome + ' de ') + linha.funcionario.nome}
+                            <label className="rotulo-editor-consolidacao">
+                            <span>{c.grupoNome} · {c.nome}{c.campoOrigemDesconto ? ' (percentual)' : ''}</span>
+                            <input aria-label={c.grupoNome + ' · ' + (c.campoOrigemDesconto ? c.nome + ' percentual de ' : c.nome + ' de ') + linha.funcionario.nome}
                               className="editor-celula" key={consolidado.revisao + ':' + c.id}
                               type={c.tipo === 'data' ? 'date' : c.tipo === 'horario' ? 'time' : 'text'}
                               inputMode={c.campoOrigemDesconto || c.tipo === 'moeda' || c.tipo === 'percentual' ? 'decimal' : undefined}
@@ -1055,6 +1079,7 @@ export default function PaginaInicial() {
                                 void salvarCelula(linha, c, entrada);
                               }}
                               onKeyDown={e => teclaCelula(e, valor)} />
+                            </label>
                             </span>
                           ) : cel?.situacao === 'nao_aplicavel'
                             ? c.campoOrigemDesconto ? <span className="nao-aplicavel">—</span>
@@ -1073,15 +1098,9 @@ export default function PaginaInicial() {
                       })}
                       <td className="moeda forte">{dinheiro(linha.totalAritmetico)}
                         {linha.parcial && <span className="parcial">Parcial</span>}</td>
-                      <td><button className="botao-editar" disabled={salvando || !!consolidado.fechadaEm}
-                        aria-label={'Editar linha de ' + linha.funcionario.nome}
-                        onClick={() => setEditando(editando === linha.funcionario.id
-                          ? null : linha.funcionario.id)}>
-                        {editando === linha.funcionario.id ? 'Concluir' : <PencilSquareIcon className="icone-inline" aria-hidden="true" />}
-                      </button></td>
                     </tr>))}
                   {!linhasConsolidacaoFiltradas.length && <tr>
-                    <td colSpan={3 + consolidado.colunas.length} className="config-linha-vazia">
+                    <td colSpan={2 + consolidado.colunas.length} className="config-linha-vazia">
                       Nenhum funcionário encontrado.
                     </td>
                   </tr>}
