@@ -405,6 +405,39 @@ select:disabled{opacity:.62;cursor:not-allowed}
 .dado-salario-funcionario{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;
   gap:8px;padding-top:5px;border-top:1px solid color-mix(in srgb,var(--linha) 70%,transparent)}
 .dado-salario-funcionario dd{margin:0;font-weight:700}
+/* Mantém as referências de pessoa e campo na mesma área de rolagem. */
+.consolidacao-painel .rolagem-consolidacao{max-height:70dvh;isolation:isolate;
+  scrollbar-gutter:stable;scroll-padding-top:90px;scroll-padding-left:350px}
+.rolagem-consolidacao:focus-visible{outline:3px solid var(--foco);outline-offset:3px}
+.rolagem-consolidacao .tabela-principal{border-collapse:separate;border-spacing:0}
+.consolidacao-painel .rolagem-consolidacao thead th{position:sticky;top:0;z-index:3;
+  border-bottom:1px solid var(--linha);max-width:240px;white-space:normal;min-width:170px}
+.consolidacao-painel .rolagem-consolidacao thead th:first-child{left:0;z-index:4}
+.consolidacao-painel .rolagem-consolidacao td.celula-funcionario-fixa{position:sticky;left:0;
+  z-index:2;background:var(--superficie);border-right:2px solid var(--linha)}
+.consolidacao-painel .rolagem-consolidacao th:first-child,
+.consolidacao-painel .rolagem-consolidacao td.celula-funcionario-fixa{width:320px;min-width:320px;max-width:320px}
+.rolagem-consolidacao .dado-nome-funcionario strong{white-space:normal;overflow-wrap:anywhere}
+.acoes-funcionario-consolidacao{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}
+.acoes-funcionario-consolidacao>span{font-size:11px;color:var(--suave)}
+.acoes-funcionario-consolidacao .botao-editar{gap:6px;flex-shrink:0}
+.empresa-funcionario-consolidacao{margin:6px 0;font-size:11px;overflow-wrap:anywhere}
+.detalhes-funcionario-consolidacao>summary{cursor:pointer;font-size:11px;color:var(--texto);padding:6px 0}
+.detalhes-funcionario-consolidacao>summary:focus-visible{outline:3px solid var(--foco);outline-offset:2px}
+.consolidacao-painel .rolagem-consolidacao tr.linha-em-edicao>td,
+.consolidacao-painel .rolagem-consolidacao tbody tr:focus-within>td{background:color-mix(in srgb,var(--superficie) 93%,var(--foco))}
+.rolagem-consolidacao .linha-em-edicao .cartao-dados-funcionario{border-color:var(--foco)}
+.rolagem-consolidacao .linha-em-edicao .acoes-funcionario-consolidacao>span{color:var(--texto);font-weight:700}
+.consolidacao-painel .rolagem-consolidacao td.celula-dinamica:focus-within{box-shadow:inset 0 0 0 2px var(--foco)}
+.rotulo-editor-consolidacao{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.rotulo-editor-consolidacao>span{max-width:220px;white-space:normal;color:var(--texto);font-size:11px;line-height:1.4}
+@media(max-width:600px){
+  .consolidacao-painel .rolagem-consolidacao{scroll-padding-left:180px}
+  .consolidacao-painel .rolagem-consolidacao th:first-child,
+  .consolidacao-painel .rolagem-consolidacao td.celula-funcionario-fixa{width:170px;min-width:170px;max-width:170px}
+  .acoes-funcionario-consolidacao{align-items:flex-start;flex-direction:column}
+  .rolagem-consolidacao .grade-dados-funcionario{grid-template-columns:1fr}
+}
 .consolidacao-painel .tabela-principal td.celula-dinamica{vertical-align:middle}
 .consolidacao-painel .tabela-principal thead th{text-align:center;vertical-align:middle}
 .consolidacao-painel button:not(.cartao-total-empresa):not(.cartao-total-empresa-selecao):not(.botao-resumo-empresa){display:inline-flex;align-items:center;justify-content:center;
