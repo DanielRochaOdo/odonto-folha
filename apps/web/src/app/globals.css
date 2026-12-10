@@ -92,6 +92,11 @@
 .config-selecao{margin:18px 0 22px}
 .config-selecao h4{margin-bottom:4px}
 .config-selecao p{font-size:12px;margin:0 0 14px}
+.config-pesquisa-grupos{display:flex;align-items:flex-end;flex-wrap:wrap;gap:10px;margin:0 0 10px}
+.config-pesquisa-grupos .config-busca-edicao-funcionario{flex:1;min-width:min(100%,220px);margin:0}
+.config-pesquisa-grupos input{width:100%;box-sizing:border-box}
+.config-pesquisa-grupos>button{min-height:40px}
+.config-selecao .config-resultados-pesquisa{color:var(--suave);margin-bottom:12px}
 .config-lista-grupos{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:10px}
 .config-grupo-cartao{min-width:0;position:relative;display:flex;align-items:stretch;gap:8px;
   padding:8px;border:1px solid var(--linha);border-radius:14px;background:color-mix(in srgb,var(--superficie) 82%,transparent);

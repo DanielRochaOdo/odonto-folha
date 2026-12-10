@@ -70,6 +70,10 @@ function mensagemErro(erro: unknown) {
   return erro instanceof Error ? erro.message : 'Não foi possível concluir a operação.';
 }
 
+function normalizarPesquisa(valor: string) {
+  return valor.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR');
+}
+
 function regraDescontoVigente(regras: RegraDesconto[], campoId: string, competencia = mesAtual()) {
   const [ano, mes] = competencia.split('-').map(Number);
   const numeroCompetencia = ano * 12 + mes;
@@ -97,6 +101,7 @@ export default function ConfigCampos({ aoSincronizar }: { aoSincronizar: () => P
   const [aba, setAba] = useState<Origem>('BENEFICIO');
   const [grupoId, setGrupoId] = useState('');
   const [mostrarExcluidos, setMostrarExcluidos] = useState(false);
+  const [pesquisaGrupos, setPesquisaGrupos] = useState<Record<Origem, string>>({ BENEFICIO: '', COMISSAO: '' });
   const [grupoEditando, setGrupoEditando] = useState<Grupo | null>(null);
   const [nomeGrupoEditando, setNomeGrupoEditando] = useState('');
   const [responsavelGrupoEditando, setResponsavelGrupoEditando] = useState<Responsavel>('NENHUM');
@@ -703,7 +708,9 @@ export default function ConfigCampos({ aoSincronizar }: { aoSincronizar: () => P
   }
 
   const grupos = dados.grupos.filter(item => item.origem === aba);
-  const gruposVisiveis = grupos.filter(item => item.ativo || mostrarExcluidos);
+  const gruposDisponiveis = grupos.filter(item => item.ativo || mostrarExcluidos);
+  const termoPesquisa = normalizarPesquisa(pesquisaGrupos[aba]);
+  const gruposVisiveis = gruposDisponiveis.filter(item => normalizarPesquisa(item.nome).includes(termoPesquisa));
   const grupoSelecionado = grupos.find(item => item.id === grupoId);
   const campos = dados.campos.filter(item => item.grupoId === grupoId);
   const rotulo = informacoes[aba];
@@ -767,7 +774,21 @@ export default function ConfigCampos({ aoSincronizar }: { aoSincronizar: () => P
                   Mostrar excluídos
                 </label>}
               </div>
-              <div className="config-lista-grupos">
+              <div className="config-pesquisa-grupos">
+                <label className="config-busca-edicao-funcionario">Pesquisar {rotulo.singular} por nome
+                  <input type="search" value={pesquisaGrupos[aba]}
+                    placeholder={aba === 'BENEFICIO' ? 'Nome do benefício' : 'Nome da comissão'}
+                    aria-controls="config-lista-grupos"
+                    onChange={evento => setPesquisaGrupos(atual => ({ ...atual, [aba]: evento.target.value }))} />
+                </label>
+                <button type="button" className="botao-secundario" disabled={!pesquisaGrupos[aba]}
+                  aria-label={`Limpar pesquisa de ${rotulo.titulo.toLowerCase()}`}
+                  onClick={() => setPesquisaGrupos(atual => ({ ...atual, [aba]: '' }))}>Limpar</button>
+              </div>
+              <p className="config-resultados-pesquisa" role="status">
+                Exibindo {gruposVisiveis.length} de {gruposDisponiveis.length} cadastros.
+              </p>
+              <div id="config-lista-grupos" className="config-lista-grupos">
                 {gruposVisiveis.map(item => (
                   <article key={item.id} className={'config-grupo-cartao' +
                     (grupoId === item.id ? ' selecionado' : '') + (!item.ativo ? ' arquivado' : '')}>
@@ -818,7 +839,9 @@ export default function ConfigCampos({ aoSincronizar }: { aoSincronizar: () => P
                   </article>
                 ))}
                 {gruposVisiveis.length === 0 && <p className="config-sem-vinculos">
-                  Todos os cadastros estão excluídos. Marque “Mostrar excluídos” para restaurar um deles.
+                  {gruposDisponiveis.length === 0
+                    ? 'Todos os cadastros estão excluídos. Marque “Mostrar excluídos” para restaurar um deles.'
+                    : `Nenhum ${rotulo.singular} encontrado para esta pesquisa.`}
                 </p>}
               </div>
             </div>
