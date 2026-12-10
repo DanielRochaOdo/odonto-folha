@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { ArrowPathIcon, PencilSquareIcon, TrashIcon, UserMinusIcon } from '@heroicons/react/24/outline';
 import { atualizarMascaraComCursor, mascaraFinal, numeroDaMascara,
   prepararMascaraParaEdicao } from '../mascaras';
+import SeletorFuncionarios, { filtrosFuncionariosVazios,
+  type FuncionarioSelecionavel, type OpcaoCadastroFuncionario } from './SeletorFuncionarios';
 
 type Origem = 'BENEFICIO' | 'COMISSAO';
 type Responsavel = string;
@@ -28,8 +30,10 @@ type Dados = {
   funcionariosPorGrupo: Record<string, string[]>;
   regrasDesconto: RegraDesconto[];
 };
-type Funcionario = { id: string; nome: string; ativo: boolean };
-type Cadastro = { funcionarios: Funcionario[] };
+type Funcionario = FuncionarioSelecionavel;
+type Cadastro = {
+  funcionarios: Funcionario[]; empresas: OpcaoCadastroFuncionario[]; setores: OpcaoCadastroFuncionario[];
+};
 type BasesBeneficio = {
   versao: number;
   campos: { id: string; nome: string; tipo: string }[];
@@ -88,7 +92,8 @@ async function lerResposta(resposta: Response) {
 
 export default function ConfigCampos({ aoSincronizar }: { aoSincronizar: () => Promise<void> }) {
   const [dados, setDados] = useState<Dados>(inicio);
-  const [funcionarios, setFuncionarios] = useState<Funcionario[]>([]);
+  const [cadastro, setCadastro] = useState<Cadastro>({ funcionarios: [], empresas: [], setores: [] });
+  const { funcionarios, empresas, setores } = cadastro;
   const [aba, setAba] = useState<Origem>('BENEFICIO');
   const [grupoId, setGrupoId] = useState('');
   const [mostrarExcluidos, setMostrarExcluidos] = useState(false);
@@ -97,7 +102,7 @@ export default function ConfigCampos({ aoSincronizar }: { aoSincronizar: () => P
   const [responsavelGrupoEditando, setResponsavelGrupoEditando] = useState<Responsavel>('NENHUM');
   const [camposGrupoEditando, setCamposGrupoEditando] = useState<CampoEdicaoGrupo[]>([]);
   const [funcionariosGrupoEditando, setFuncionariosGrupoEditando] = useState<string[]>([]);
-  const [buscaFuncionariosGrupoEditando, setBuscaFuncionariosGrupoEditando] = useState('');
+  const [filtrosEdicao, setFiltrosEdicao] = useState(filtrosFuncionariosVazios);
   const [campoEditando, setCampoEditando] = useState<Campo | null>(null);
   const [nomeCampoEditando, setNomeCampoEditando] = useState('');
   const [tipoCampoEditando, setTipoCampoEditando] = useState('moeda');
@@ -120,7 +125,7 @@ export default function ConfigCampos({ aoSincronizar }: { aoSincronizar: () => P
   const [percentualDescontoCriacao, setPercentualDescontoCriacao] = useState('0');
   const [vigenciaDescontoCriacao, setVigenciaDescontoCriacao] = useState(mesAtual);
   const [selecionados, setSelecionados] = useState<string[]>([]);
-  const [buscaFuncionario, setBuscaFuncionario] = useState('');
+  const [filtrosCriacao, setFiltrosCriacao] = useState(filtrosFuncionariosVazios);
   const [campoAberto, setCampoAberto] = useState(false);
   const [erroCriacao, setErroCriacao] = useState('');
   const [erro, setErro] = useState('');
@@ -145,7 +150,7 @@ export default function ConfigCampos({ aoSincronizar }: { aoSincronizar: () => P
   const [listaVinculadosAberta, setListaVinculadosAberta] = useState(false);
   const [buscaListaVinculados, setBuscaListaVinculados] = useState('');
   const [selecionadosParaVincular, setSelecionadosParaVincular] = useState<string[]>([]);
-  const [buscaVinculos, setBuscaVinculos] = useState('');
+  const [filtrosVinculos, setFiltrosVinculos] = useState(filtrosFuncionariosVazios);
   const dialogoRef = useRef<HTMLDivElement>(null);
   const dialogoEdicaoRef = useRef<HTMLFormElement>(null);
   const gatilhoRef = useRef<HTMLButtonElement>(null);
@@ -157,7 +162,7 @@ export default function ConfigCampos({ aoSincronizar }: { aoSincronizar: () => P
     ]);
     await Promise.all([lerResposta(resposta), lerResposta(cadastro)]);
     setDados(await resposta.json() as Dados);
-    setFuncionarios((await cadastro.json() as Cadastro).funcionarios);
+    setCadastro(await cadastro.json() as Cadastro);
   }
 
   useEffect(() => {
@@ -169,7 +174,7 @@ export default function ConfigCampos({ aoSincronizar }: { aoSincronizar: () => P
       await Promise.all([lerResposta(resposta), lerResposta(cadastro)]);
       return [await resposta.json() as Dados, await cadastro.json() as Cadastro] as const;
     }).then(([configuracao, cadastro]) => {
-      if (ativo) { setDados(configuracao); setFuncionarios(cadastro.funcionarios); }
+      if (ativo) { setDados(configuracao); setCadastro(cadastro); }
     }).catch(e => { if (ativo) setErro(mensagemErro(e)); })
       .finally(() => { if (ativo) setCarregando(false); });
     return () => { ativo = false; };
@@ -328,7 +333,7 @@ export default function ConfigCampos({ aoSincronizar }: { aoSincronizar: () => P
       const resultado = await resposta.json() as { vinculados: number };
       setVinculosAbertos(false);
       setSelecionadosParaVincular([]);
-      setBuscaVinculos('');
+      setFiltrosVinculos(filtrosFuncionariosVazios);
       await carregar();
       if (basesAbertas) await carregarBasesBeneficio(grupoSelecionado.id, vigenciaBases);
       setAviso(`${resultado.vinculados} funcionário(s) vinculado(s) permanentemente ao cadastro.`);
@@ -364,7 +369,7 @@ export default function ConfigCampos({ aoSincronizar }: { aoSincronizar: () => P
     setPercentualDescontoCriacao('0');
     setVigenciaDescontoCriacao(mesAtual());
     setSelecionados([]);
-    setBuscaFuncionario('');
+    setFiltrosCriacao(filtrosFuncionariosVazios);
     setPasso(1);
     setErroCriacao('');
     setErro('');
@@ -542,7 +547,7 @@ export default function ConfigCampos({ aoSincronizar }: { aoSincronizar: () => P
         };
       }));
     setFuncionariosGrupoEditando(dados.funcionariosPorGrupo[grupo.id] ?? []);
-    setBuscaFuncionariosGrupoEditando('');
+    setFiltrosEdicao(filtrosFuncionariosVazios);
     setErro('');
     setAviso('');
   }
@@ -703,14 +708,11 @@ export default function ConfigCampos({ aoSincronizar }: { aoSincronizar: () => P
   const campos = dados.campos.filter(item => item.grupoId === grupoId);
   const rotulo = informacoes[aba];
   // Qualquer vínculo empregatício cadastrado pode ser associado ao grupo.
-  const filtrados = funcionarios.filter(item =>
-    item.nome.toLocaleLowerCase('pt-BR').includes(buscaFuncionario.toLocaleLowerCase('pt-BR')));
   const idsVinculados = dados.funcionariosPorGrupo[grupoId] ?? [];
   const vinculados = funcionarios.filter(item => idsVinculados.includes(item.id));
   const vinculadosFiltrados = vinculados.filter(item =>
     item.nome.toLocaleLowerCase('pt-BR').includes(buscaListaVinculados.trim().toLocaleLowerCase('pt-BR')));
-  const disponiveisParaVincular = funcionarios.filter(item => !idsVinculados.includes(item.id) &&
-    item.nome.toLocaleLowerCase('pt-BR').includes(buscaVinculos.toLocaleLowerCase('pt-BR')));
+  const disponiveisParaVincular = funcionarios.filter(item => !idsVinculados.includes(item.id));
 
   return (
     <section className="painel-app configuracao-campos">
@@ -786,7 +788,7 @@ export default function ConfigCampos({ aoSincronizar }: { aoSincronizar: () => P
                       setListaVinculadosAberta(false);
                       setBuscaListaVinculados('');
                       setSelecionadosParaVincular([]);
-                      setBuscaVinculos('');
+                      setFiltrosVinculos(filtrosFuncionariosVazios);
                       setCampoAberto(false);
                       setNomeCampo('');
                       setErro('');
@@ -903,7 +905,7 @@ export default function ConfigCampos({ aoSincronizar }: { aoSincronizar: () => P
                         onClick={() => {
                           setVinculosAbertos(atual => !atual);
                           setSelecionadosParaVincular([]);
-                          setBuscaVinculos('');
+                          setFiltrosVinculos(filtrosFuncionariosVazios);
                         }}>
                         {vinculosAbertos ? 'Fechar seleção' : 'Adicionar funcionários'}
                       </button>
@@ -938,34 +940,11 @@ export default function ConfigCampos({ aoSincronizar }: { aoSincronizar: () => P
                   </div>}
                   {vinculosAbertos && grupoSelecionado.ativo && (
                     <div id="adicionar-funcionarios-grupo" className="config-aviso-vinculos">
-                      <label htmlFor="busca-funcionarios-beneficio">Buscar funcionário
-                        <input id="busca-funcionarios-beneficio" value={buscaVinculos}
-                          onChange={evento => setBuscaVinculos(evento.target.value)}
-                          placeholder="Digite um nome" />
-                      </label>
-                      <div className="config-selecao-todos">
-                        <span>{selecionadosParaVincular.length} selecionado(s)</span>
-                        <button type="button" className="botao-secundario"
-                          onClick={() => setSelecionadosParaVincular(atual =>
-                            [...new Set([...atual, ...disponiveisParaVincular.map(f => f.id)])])}>
-                          Selecionar visíveis
-                        </button>
-                        <button type="button" className="botao-secundario"
-                          onClick={() => setSelecionadosParaVincular([])}>Limpar seleção</button>
-                      </div>
-                      <div className="config-checklist">
-                        {disponiveisParaVincular.map(item => (
-                          <label key={item.id} className="config-item-funcionario">
-                            <input type="checkbox" checked={selecionadosParaVincular.includes(item.id)}
-                              onChange={evento => setSelecionadosParaVincular(atual => evento.target.checked
-                                ? [...atual, item.id] : atual.filter(id => id !== item.id))} />
-                            <span>{item.nome}{item.ativo ? '' : ' (inativo)'}</span>
-                          </label>
-                        ))}
-                        {disponiveisParaVincular.length === 0 && (
-                          <p className="config-sem-vinculos">Não há funcionários disponíveis nesta busca.</p>
-                        )}
-                      </div>
+                      <SeletorFuncionarios funcionarios={disponiveisParaVincular}
+                        empresas={empresas} setores={setores}
+                        filtros={filtrosVinculos} aoFiltrar={setFiltrosVinculos}
+                        selecionados={selecionadosParaVincular} aoSelecionar={setSelecionadosParaVincular}
+                        desativado={ocupado} />
                       <div className="config-acoes-form">
                         <button type="button" className="botao-secundario" disabled={ocupado}
                           onClick={() => setVinculosAbertos(false)}>Cancelar</button>
@@ -1333,34 +1312,10 @@ export default function ConfigCampos({ aoSincronizar }: { aoSincronizar: () => P
                 {passo === 3 && (
                   <div className="config-etapa-funcionarios">
                     <h4>Quem estará vinculado a {nome}?</h4>
-                        <label htmlFor="wizard-busca">Buscar funcionário
-                          <input id="wizard-busca" autoFocus
-                            placeholder="Digite o nome do funcionário"
-                            value={buscaFuncionario} onChange={e => setBuscaFuncionario(e.target.value)} />
-                        </label>
-                        <div className="config-selecao-todos">
-                          <span>{selecionados.length} selecionado(s)</span>
-                          <button type="button" className="botao-secundario" onClick={() =>
-                            setSelecionados(funcionarios.map(f => f.id))}>
-                            Selecionar todos
-                          </button>
-                          <button type="button" className="botao-secundario"
-                            onClick={() => setSelecionados([])}>Limpar</button>
-                        </div>
-                        <div className="config-checklist">
-                          {filtrados.map(item => (
-                            <label key={item.id} className="config-item-funcionario">
-                              <input type="checkbox" checked={selecionados.includes(item.id)}
-                                onChange={e => setSelecionados(atual => e.target.checked
-                                  ? [...atual, item.id] : atual.filter(id => id !== item.id))} />
-                              <span>{item.nome}{item.ativo ? '' : ' (inativo)'}</span>
-                            </label>
-                          ))}
-                          {filtrados.length === 0 && (
-                            <p className="config-sem-vinculos">
-                              Nenhum funcionário cadastrado encontrado.</p>
-                          )}
-                        </div>
+                    <SeletorFuncionarios funcionarios={funcionarios} empresas={empresas} setores={setores}
+                      filtros={filtrosCriacao} aoFiltrar={setFiltrosCriacao}
+                      selecionados={selecionados} aoSelecionar={setSelecionados}
+                      desativado={ocupado} focoInicial />
                   </div>
                 )}
                 {erroCriacao && <p className="erro" role="alert">{erroCriacao}</p>}
@@ -1503,25 +1458,10 @@ export default function ConfigCampos({ aoSincronizar }: { aoSincronizar: () => P
                 <div className="config-edicao-secao-topo"><div><h4>Funcionários vinculados</h4>
                   <p>Marque quem deve permanecer associado a este cadastro.</p></div>
                   <span>{funcionariosGrupoEditando.length} selecionado(s)</span></div>
-                <label className="config-busca-edicao-funcionario" htmlFor="editar-grupo-busca-funcionario">
-                  Buscar funcionário
-                  <input id="editar-grupo-busca-funcionario" type="search"
-                    value={buscaFuncionariosGrupoEditando}
-                    onChange={evento => setBuscaFuncionariosGrupoEditando(evento.target.value)}
-                    placeholder="Digite o nome" />
-                </label>
-                <div className="config-checklist config-checklist-edicao">
-                  {funcionarios.filter(funcionario => funcionario.nome.toLocaleLowerCase('pt-BR')
-                    .includes(buscaFuncionariosGrupoEditando.trim().toLocaleLowerCase('pt-BR'))).map(funcionario => (
-                    <label key={funcionario.id} className="config-item-funcionario">
-                      <input type="checkbox" checked={funcionariosGrupoEditando.includes(funcionario.id)}
-                        onChange={evento => setFuncionariosGrupoEditando(atual => evento.target.checked
-                          ? [...new Set([...atual, funcionario.id])]
-                          : atual.filter(id => id !== funcionario.id))} />
-                      <span>{funcionario.nome}{funcionario.ativo ? '' : ' (inativo)'}</span>
-                    </label>
-                  ))}
-                </div>
+                <SeletorFuncionarios funcionarios={funcionarios} empresas={empresas} setores={setores}
+                  filtros={filtrosEdicao} aoFiltrar={setFiltrosEdicao}
+                  selecionados={funcionariosGrupoEditando} aoSelecionar={setFuncionariosGrupoEditando}
+                  desativado={ocupado} classeLista="config-checklist-edicao" />
               </section>
               {erro && <p className="erro" role="alert">{erro}</p>}
             </div>
