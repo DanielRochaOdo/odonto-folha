@@ -331,6 +331,74 @@ export function criarConfiguracaoPostgres(conexao: ConexaoFolha) {
     });
   }
 
+  /** Atualiza o cadastro e apenas a competência escolhida na mesma transação. */
+  async function definirGrupoNoConsolidado(dados: {
+    competenciaId: string; funcionarioId: string; grupoId: string;
+    vinculado: boolean; versaoEsperada: number;
+  }, autor: string) {
+    return db.transaction(async tx => {
+      const { competenciaId, funcionarioId, grupoId, vinculado, versaoEsperada } = dados;
+      const [competencia] = await tx.select().from(t.competencias)
+        .where(eq(t.competencias.id, competenciaId)).for('update');
+      if (!competencia) throw new Error('Competência não encontrada.');
+      if (competencia.fechadaEm) throw new Error('Reabra a competência antes de alterar os vínculos.');
+      if (competencia.revisao !== versaoEsperada)
+        throw new Error('Conflito: atualize o Consolidado antes de alterar os vínculos.');
+      const [funcionario] = await tx.select({ id: t.funcionariosCompetencia.vinculoId })
+        .from(t.funcionariosCompetencia).where(and(
+          eq(t.funcionariosCompetencia.competenciaId, competenciaId),
+          eq(t.funcionariosCompetencia.vinculoId, funcionarioId)));
+      if (!funcionario) throw new Error('Funcionário não encontrado nesta competência.');
+      const [grupo] = await tx.select().from(t.gruposDinamicos)
+        .where(eq(t.gruposDinamicos.id, grupoId)).for('update');
+      if (!grupo) throw new Error('Benefício ou comissão não encontrado.');
+      if (vinculado && !grupo.ativo) throw new Error('Ative o benefício ou comissão antes de adicionar.');
+      const campos = await tx.select().from(t.camposDinamicos)
+        .where(eq(t.camposDinamicos.grupoId, grupoId));
+      const aplicaveis = campos.filter(campo => campo.ativo &&
+        numeroMes(campo.anoCriacao, campo.mesCriacao) <= numeroMes(competencia.ano, competencia.mes));
+
+      if (vinculado) {
+        await tx.insert(t.vinculosGrupos).values({ grupoId, vinculoId: funcionarioId })
+          .onConflictDoNothing();
+        for (const campo of aplicaveis) {
+          await tx.insert(t.camposCompetencia).values({ competenciaId, campoId: campo.id })
+            .onConflictDoNothing();
+          await tx.insert(t.vinculosCamposCompetencia).values({
+            competenciaId, vinculoId: funcionarioId, campoId: campo.id, ativo: true,
+          }).onConflictDoUpdate({
+            target: [t.vinculosCamposCompetencia.competenciaId,
+              t.vinculosCamposCompetencia.vinculoId, t.vinculosCamposCompetencia.campoId],
+            set: { ativo: true },
+          });
+        }
+        if (grupo.origem === 'COMISSAO' && aplicaveis.length) {
+          await tx.insert(t.enviosComissoes).values({ competenciaId, grupoId,
+            responsavel: grupo.responsavel, centroCustoId: grupo.centroCustoId,
+          }).onConflictDoNothing();
+        }
+      } else {
+        await tx.delete(t.vinculosGrupos).where(and(
+          eq(t.vinculosGrupos.grupoId, grupoId), eq(t.vinculosGrupos.vinculoId, funcionarioId)));
+        // Desativa a associação sem apagar lançamentos, bases ou percentuais históricos.
+        for (const campo of campos) {
+          await tx.update(t.vinculosCamposCompetencia).set({ ativo: false }).where(and(
+            eq(t.vinculosCamposCompetencia.competenciaId, competenciaId),
+            eq(t.vinculosCamposCompetencia.vinculoId, funcionarioId),
+            eq(t.vinculosCamposCompetencia.campoId, campo.id)));
+        }
+      }
+      const revisao = versaoEsperada + 1;
+      await tx.update(t.competencias).set({ revisao }).where(eq(t.competencias.id, competenciaId));
+      await tx.insert(t.auditoria).values({ usuarioId: autor, competenciaId,
+        entidade: 'GRUPO', entidadeId: grupoId,
+        acao: vinculado ? 'VINCULADO_NO_CONSOLIDADO' : 'DESVINCULADO_NO_CONSOLIDADO',
+        detalhes: { vinculoId: funcionarioId, cadastroPermanente: true },
+      });
+      return { revisao, vinculado, camposAplicaveis: vinculado ? aplicaveis.length : 0 };
+    });
+  }
+
   async function editarGrupo(id: string, dados: { nome: string; responsavel: Responsavel }, autor: string) {
     return db.transaction(async tx => {
       const [existente] = await tx.select().from(t.gruposDinamicos)
@@ -753,5 +821,6 @@ export function criarConfiguracaoPostgres(conexao: ConexaoFolha) {
     editarGrupoCompleto, ativarGrupo,
     editarCampo, removerVinculoFuncionario,
     listarBasesBeneficio, salvarBasesBeneficio, salvarRegraDescontoBeneficio,
-    vincularFuncionariosGrupo, listarCentrosCusto, criarCentroCusto, editarCentroCusto };
+    vincularFuncionariosGrupo, definirGrupoNoConsolidado,
+    listarCentrosCusto, criarCentroCusto, editarCentroCusto };
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowDownTrayIcon,
   ArrowLeftIcon,
@@ -12,7 +12,6 @@ import {
   ChevronDoubleLeftIcon,
   Cog6ToothIcon,
   EyeIcon,
-  PencilSquareIcon,
   RectangleGroupIcon,
   UserGroupIcon,
 } from '@heroicons/react/24/outline';
@@ -20,8 +19,10 @@ import Cadastros from './componentes/Cadastros';
 import ConfigCampos from './componentes/ConfigCampos';
 import Configuracoes from './componentes/Configuracoes';
 import PainelSetor from './componentes/PainelSetor';
-import { formatarData } from './datas';
-import { atualizarMascaraComCursor, formatarCpf, mascaraFinal,
+import CartaoFuncionarioConsolidado from './componentes/CartaoFuncionarioConsolidado';
+import EditorVinculosFuncionario from './componentes/EditorVinculosFuncionario';
+import type { CampoDinamico, Consolidacao, Linha } from './consolidacao';
+import { atualizarMascaraComCursor, mascaraFinal,
   numeroDaMascara, prepararMascaraParaEdicao } from './mascaras';
 
 type Perfil = 'ADMIN' | 'DP' | 'CENTRO_CUSTO';
@@ -30,48 +31,6 @@ type CompetenciaResumo = { id: string; ano: number; mes: number; revisao: number
   criadaEm?: string; fechadaEm: string | null; fechadaComPendencias: boolean };
 type PendenciaFechamento = { responsavel: string; quantidade: number;
   grupos: { nome: string; quantidade: number }[] };
-type CampoDinamico = {
-  id: string; grupoId: string; grupoNome: string; nome: string;
-  origem: 'BENEFICIO' | 'COMISSAO';
-  tipo: 'moeda' | 'percentual' | 'data' | 'horario';
-  classificacao: 'provento' | 'desconto' | 'informativo';
-  ordemGlobal: number;
-  campoOrigemDesconto?: string;
-};
-type Celula = {
-  situacao: 'preenchido' | 'pendente' | 'nao_aplicavel';
-  valor: number | string | null;
-  quantidadeParcelas: number;
-};
-type Funcionario = {
-  id: string; empresaContratanteId: string; empresaLotadoId: string;
-  setorLotacaoId: string; cpf: string; nome: string; cargo: string;
-  admissao: string; salarioContratual: number; ativo: boolean;
-};
-type Linha = {
-  funcionario: Funcionario; celulas: Record<string, Celula>;
-  totalAritmetico: number; parcial: boolean;
-};
-type AbaEmpresa = {
-  empresaContratanteId: string; funcionarios: Linha[];
-  totalAritmetico: number; totalSalarios: number; parcial: boolean;
-};
-type Consolidacao = {
-  competencia: { ano: number; mes: number };
-  revisao: number;
-  versaoBeneficios: number;
-  fechadaEm: string | null;
-  fechadaPor: string | null;
-  fechadaComPendencias: boolean;
-  envios: {
-    grupoId: string; responsavel: string; centroCustoId: string | null;
-    concluido: boolean; concluidoEm: string | null; concluidoPor: string | null;
-  }[];
-  colunas: CampoDinamico[];
-  percentuaisDesconto: Record<string, number>;
-  abas: AbaEmpresa[];
-  nomes: { empresas: Record<string, string>; setores: Record<string, string> };
-};
 type AbaNavegacao = 'Painel' | 'Cadastros' | 'Configuração' | 'Consolidação' | 'Configurações';
 const CHAVE_NAVEGACAO = 'odontofolha:navegacao';
 
@@ -128,6 +87,7 @@ export default function PaginaInicial() {
   const abrindoCompetenciaRef = useRef(false);
   const [editando, setEditando] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const [funcionarioVinculos, setFuncionarioVinculos] = useState<Linha['funcionario'] | null>(null);
   const [feedback, setFeedback] = useState('');
   const [selecionadosMassa, setSelecionadosMassa] = useState<string[]>([]);
   const [barraLateralColapsada, setBarraLateralColapsada] = useState(false);
@@ -584,27 +544,6 @@ export default function PaginaInicial() {
     } finally { setSalvando(false); }
   }
 
-  async function vincularCelula(funcionarioId: string, campoId: string) {
-    if (!competenciaSelecionada || !consolidado) return;
-    setErro(''); setSalvando(true);
-    try {
-      const resposta = await fetch('/api/competencias/' +
-        encodeURIComponent(competenciaSelecionada) + '/vinculos', {
-        method: 'POST', credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          funcionarioId, campoId, vinculado: true,
-          versaoEsperada: consolidado.revisao,
-        }),
-      });
-      if (!resposta.ok) throw new Error(await lerErro(resposta));
-      await atualizarConsolidacao(competenciaSelecionada);
-      setFeedback('Funcionário vinculado ao campo.');
-    } catch (e) {
-      setErro(e instanceof Error ? e.message : 'Não foi possível vincular o funcionário');
-    } finally { setSalvando(false); }
-  }
-
   async function reabrirComissao(grupoId: string) {
     if (!competenciaSelecionada || !consolidado) return;
     if (!window.confirm('Reabrir a comissão? O setor poderá voltar a lançar valores.')) return;
@@ -623,14 +562,6 @@ export default function PaginaInicial() {
     } catch (e) {
       setErro(e instanceof Error ? e.message : 'Erro ao reabrir');
     } finally { setSalvando(false); }
-  }
-
-  function teclaCelula(e: KeyboardEvent<HTMLInputElement>, original: string) {
-    if (e.key === 'Enter') e.currentTarget.blur();
-    if (e.key === 'Escape') {
-      e.currentTarget.value = original;
-      e.currentTarget.blur();
-    }
   }
 
   if (fase === 'verificando') return (
@@ -960,152 +891,23 @@ export default function PaginaInicial() {
                   </div>
                 </div>
               </details>}
-              <p id="orientacao-rolagem-consolidacao" className="orientacao-tabela">
-                Role dentro da tabela para consultar os valores. O funcionário e os títulos dos campos permanecem visíveis.
-              </p>
-              <div className="rolagem-tabela rolagem-consolidacao" role="region" tabIndex={0}
-                aria-label="Lançamentos por funcionário" aria-describedby="orientacao-rolagem-consolidacao">
-                <table className="tabela-principal">
-                <thead><tr>
-                  <th scope="col">Funcionário</th>
-                  {consolidado.colunas.map(c => <th key={c.id} scope="col"
-                    className={c.origem === 'BENEFICIO' ? 'th-beneficio' : 'th-comissao'}>
-                    {c.grupoNome}<span>{c.nome}</span></th>)}
-                  <th scope="col">Total aritmético</th>
-                </tr></thead>
-                <tbody>{linhasConsolidacaoPagina.map(({ linha }) => (
-                    <tr key={linha.funcionario.id}
-                      className={editando === linha.funcionario.id ? 'linha-em-edicao' : undefined}>
-                      <td className="celula-funcionario-fixa">
-                        <article className="cartao-dados-funcionario">
-                          <div className="cabecalho-dados-funcionario">
-                            <input type="checkbox" aria-label={'Selecionar ' + linha.funcionario.nome}
-                              checked={selecionadosMassa.includes(linha.funcionario.id)} disabled={salvando || !!consolidado.fechadaEm}
-                              onChange={evento => setSelecionadosMassa(atual => evento.target.checked
-                                ? [...atual, linha.funcionario.id] : atual.filter(id => id !== linha.funcionario.id))} />
-                            <div className="dado-funcionario dado-nome-funcionario">
-                              <span>Nome</span><strong title={linha.funcionario.nome}>{linha.funcionario.nome}</strong>
-                            </div>
-                          </div>
-                          <div className="acoes-funcionario-consolidacao">
-                            <span>{editando === linha.funcionario.id ? 'Em edição' : 'Lançamentos do funcionário'}</span>
-                            <button type="button" className="botao-editar" disabled={salvando || !!consolidado.fechadaEm}
-                              aria-label={(editando === linha.funcionario.id ? 'Concluir edição de ' : 'Editar linha de ') + linha.funcionario.nome}
-                              aria-pressed={editando === linha.funcionario.id}
-                              onClick={() => setEditando(editando === linha.funcionario.id ? null : linha.funcionario.id)}>
-                              <PencilSquareIcon className="icone-inline" aria-hidden="true" />
-                              {editando === linha.funcionario.id ? 'Concluir' : 'Editar'}
-                            </button>
-                          </div>
-                          <p className="empresa-funcionario-consolidacao">
-                            {consolidado.nomes.empresas[linha.funcionario.empresaContratanteId] ?? 'Empresa não identificada'}
-                          </p>
-                          <details className="detalhes-funcionario-consolidacao">
-                          <summary>Dados cadastrais e salário</summary>
-                          <dl className="grade-dados-funcionario">
-                            <div className="dado-funcionario">
-                              <dt>Empresa Contratante</dt>
-                              <dd title={consolidado.nomes.empresas[linha.funcionario.empresaContratanteId]}>
-                                {consolidado.nomes.empresas[linha.funcionario.empresaContratanteId] ?? 'Empresa não identificada'}
-                              </dd>
-                            </div>
-                            <div className="dado-funcionario">
-                              <dt>Empresa Lotado</dt>
-                              <dd title={consolidado.nomes.empresas[linha.funcionario.empresaLotadoId]}>
-                                {consolidado.nomes.empresas[linha.funcionario.empresaLotadoId] ?? 'Empresa não identificada'}
-                              </dd>
-                            </div>
-                            <div className="dado-funcionario">
-                              <dt>Setor de Lotação</dt>
-                              <dd title={consolidado.nomes.setores[linha.funcionario.setorLotacaoId]}>
-                                {consolidado.nomes.setores[linha.funcionario.setorLotacaoId] ?? 'Setor não identificado'}
-                              </dd>
-                            </div>
-                            <div className="dado-funcionario">
-                              <dt>Cargo</dt><dd title={linha.funcionario.cargo}>{linha.funcionario.cargo}</dd>
-                            </div>
-                            <div className="dado-funcionario">
-                              <dt>CPF</dt><dd className="codigo">{formatarCpf(linha.funcionario.cpf)}</dd>
-                            </div>
-                            <div className="dado-funcionario">
-                              <dt>Admissão</dt><dd>{formatarData(linha.funcionario.admissao)}</dd>
-                            </div>
-                            <div className="dado-funcionario dado-salario-funcionario">
-                              <dt>Salário Contratual</dt><dd className="moeda">
-                                {dinheiro(linha.funcionario.salarioContratual)}
-                              </dd>
-                            </div>
-                          </dl>
-                          </details>
-                        </article>
-                      </td>
-                      {consolidado.colunas.map(c => {
-                        const cel = linha.celulas[c.id];
-                        const valor = c.campoOrigemDesconto
-                          ? String(consolidado.percentuaisDesconto[`${linha.funcionario.id}:${c.id}`] ?? '')
-                          : cel?.valor === null || cel?.valor === undefined ? '' : String(cel.valor);
-                        const alteravel = !consolidado.fechadaEm && editando === linha.funcionario.id &&
-                          cel?.situacao !== 'nao_aplicavel';
-                        return <td key={c.id} className="celula-dinamica">
-                          {alteravel ? (
-                            <span className="editor-valor-mascarado">
-                            <label className="rotulo-editor-consolidacao">
-                            <span>{c.grupoNome} · {c.nome}{c.campoOrigemDesconto ? ' (percentual)' : ''}</span>
-                            <input aria-label={c.grupoNome + ' · ' + (c.campoOrigemDesconto ? c.nome + ' percentual de ' : c.nome + ' de ') + linha.funcionario.nome}
-                              className="editor-celula" key={consolidado.revisao + ':' + c.id}
-                              type={c.tipo === 'data' ? 'date' : c.tipo === 'horario' ? 'time' : 'text'}
-                              inputMode={c.campoOrigemDesconto || c.tipo === 'moeda' || c.tipo === 'percentual' ? 'decimal' : undefined}
-                              defaultValue={c.campoOrigemDesconto ? mascaraFinal(valor, 'percentual')
-                                : c.tipo === 'moeda' || c.tipo === 'percentual'
-                                  ? mascaraFinal(valor, c.tipo) : valor} disabled={salvando}
-                              onFocus={e => {
-                                if (c.campoOrigemDesconto) prepararMascaraParaEdicao(e.currentTarget);
-                                else if (c.tipo === 'moeda' || c.tipo === 'percentual')
-                                  prepararMascaraParaEdicao(e.currentTarget);
-                              }}
-                              onChange={e => {
-                                if (c.campoOrigemDesconto)
-                                  atualizarMascaraComCursor(e.currentTarget, 'percentual');
-                                else if (c.tipo === 'moeda' || c.tipo === 'percentual')
-                                  atualizarMascaraComCursor(e.currentTarget,
-                                    c.tipo as 'moeda' | 'percentual');
-                              }}
-                              onBlur={e => {
-                                const entrada = c.campoOrigemDesconto
-                                  ? mascaraFinal(e.currentTarget.value, 'percentual')
-                                  : c.tipo === 'moeda' || c.tipo === 'percentual'
-                                  ? mascaraFinal(e.currentTarget.value, c.tipo) : e.currentTarget.value;
-                                e.currentTarget.value = entrada;
-                                void salvarCelula(linha, c, entrada);
-                              }}
-                              onKeyDown={e => teclaCelula(e, valor)} />
-                            </label>
-                            </span>
-                          ) : cel?.situacao === 'nao_aplicavel'
-                            ? c.campoOrigemDesconto ? <span className="nao-aplicavel">—</span>
-                              : (editando === linha.funcionario.id
-                              ? <button className="botao-secundario" disabled={salvando || !!consolidado.fechadaEm}
-                                onClick={() => void vincularCelula(linha.funcionario.id, c.id)}>
-                                Vincular
-                              </button>
-                              : <span className="nao-aplicavel">—</span>)
-                            : cel?.situacao === 'pendente' ? <span className="pendente">Pendente</span>
-                              : c.tipo === 'moeda' && typeof cel.valor === 'number'
-                                ? dinheiro(cel.valor) : c.tipo === 'data'
-                                  ? formatarData(String(cel?.valor ?? ''))
-                                  : String(cel?.valor ?? '')}
-                        </td>;
-                      })}
-                      <td className="moeda forte">{dinheiro(linha.totalAritmetico)}
-                        {linha.parcial && <span className="parcial">Parcial</span>}</td>
-                    </tr>))}
-                  {!linhasConsolidacaoFiltradas.length && <tr>
-                    <td colSpan={2 + consolidado.colunas.length} className="config-linha-vazia">
-                      Nenhum funcionário encontrado.
-                    </td>
-                  </tr>}
-                </tbody>
-              </table></div>
+              <div className="grade-consolidado" aria-label="Funcion?rios do Consolidado">
+                {linhasConsolidacaoPagina.map(({ linha }) => (
+                  <CartaoFuncionarioConsolidado key={linha.funcionario.id}
+                    linha={linha} consolidado={consolidado}
+                    editando={editando === linha.funcionario.id} salvando={salvando}
+                    selecionado={selecionadosMassa.includes(linha.funcionario.id)}
+                    aoSelecionar={selecionado => setSelecionadosMassa(atual => selecionado
+                      ? [...new Set([...atual, linha.funcionario.id])]
+                      : atual.filter(id => id !== linha.funcionario.id))}
+                    aoEditarValores={() => setEditando(editando === linha.funcionario.id ? null : linha.funcionario.id)}
+                    aoEditarVinculos={() => { setEditando(null); setFuncionarioVinculos(linha.funcionario); }}
+                    aoSalvar={salvarCelula} />
+                ))}
+                {!linhasConsolidacaoFiltradas.length && <p className="config-linha-vazia">
+                  Nenhum funcion?rio encontrado.
+                </p>}
+              </div>
               {linhasConsolidacaoFiltradas.length > 0 && <nav className="paginacao-consolidacao"
                 aria-label="Paginação de funcionários">
                 <span aria-live="polite">
@@ -1135,6 +937,12 @@ export default function PaginaInicial() {
         </div>
         <footer className="rodape-app">OdontoFolha · Grupo Odontoart · Uso interno e restrito</footer>
       </div>
+      {funcionarioVinculos && consolidado && competenciaSelecionada && (
+        <EditorVinculosFuncionario key={competenciaSelecionada + ':' + funcionarioVinculos.id}
+          funcionario={funcionarioVinculos} competenciaId={competenciaSelecionada}
+          consolidado={consolidado} aoFechar={() => setFuncionarioVinculos(null)}
+          aoAtualizar={() => atualizarConsolidacao(competenciaSelecionada)} />
+      )}
       {empresaResumo && consolidado && <div className="fechamento-sobreposicao"
         onKeyDown={evento => {
           if (evento.key === 'Escape') setEmpresaResumoId(null);
