@@ -849,9 +849,7 @@ export default function PaginaInicial() {
                   <div className="edicao-massa-selecao">
                     <button type="button" className="botao-secundario" disabled={salvando}
                       onClick={() => setSelecionadosMassa(consolidado.abas.flatMap(a =>
-                        a.funcionarios.filter(l => !campoMassaId ||
-                          l.celulas[campoMassaId]?.situacao !== 'nao_aplicavel')
-                          .map(l => l.funcionario.id)))}>Selecionar todos</button>
+                        a.funcionarios.map(l => l.funcionario.id)))}>Selecionar todos</button>
                     <button type="button" className="botao-secundario" disabled={salvando}
                       onClick={() => setSelecionadosMassa([])}>Limpar selecao</button>
                   </div>
@@ -888,7 +886,8 @@ export default function PaginaInicial() {
                       onClick={() => void aplicarValorEmMassa()}>
                       {salvando ? 'Salvando...' : 'Aplicar aos selecionados'}
                     </button>
-                    <p>Repita o mesmo valor em um campo de beneficio ou comissao. Datas e horarios usam o formato do navegador.</p>
+                    <p>“Selecionar todos” marca todos os funcionários da competência, independentemente do campo escolhido.
+                      Para aplicar o valor, todos os selecionados devem estar vinculados ao campo.</p>
                   </div>
                 </div>
               </details>}
