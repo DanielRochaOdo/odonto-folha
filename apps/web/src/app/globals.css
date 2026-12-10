@@ -442,7 +442,7 @@ select:disabled{opacity:.62;cursor:not-allowed}
 }
 .consolidacao-painel .tabela-principal td.celula-dinamica{vertical-align:middle}
 .consolidacao-painel .tabela-principal thead th{text-align:center;vertical-align:middle}
-.consolidacao-painel button:not(.cartao-total-empresa):not(.cartao-total-empresa-selecao):not(.botao-resumo-empresa){display:inline-flex;align-items:center;justify-content:center;
+.consolidacao-painel button:not(.cartao-total-empresa):not(.cartao-total-empresa-selecao):not(.botao-resumo-empresa):not(.cartao-resumo-abrir){display:inline-flex;align-items:center;justify-content:center;
   height:40px;min-height:40px;padding:0 14px}
 .consolidacao-painel .orientacao-tabela{margin:8px 0 12px;font-size:11px}
 .paginacao-consolidacao{display:flex;align-items:center;justify-content:space-between;gap:12px;
@@ -951,41 +951,61 @@ select:disabled{opacity:.62;cursor:not-allowed}
 .captura-texto-maiusculo input[type="search"],
 .captura-texto-maiusculo input[type="tel"],
 .captura-texto-maiusculo textarea{text-transform:uppercase}
-/* Consolidado por funcionário, com valores atribuídos e histórico recolhido. */
-.grade-consolidado{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:16px;align-items:start}
-.cartao-consolidado{min-width:0;border:1px solid var(--linha);border-radius:16px;background:var(--superficie);overflow:hidden}
-.cartao-consolidado.em-edicao{border-color:var(--foco)}
-.cabecalho-cartao-consolidado{display:flex;align-items:flex-start;gap:12px;padding:20px 20px 14px}
-.cabecalho-cartao-consolidado>input{width:17px;height:17px;flex:0 0 17px;margin-top:4px;accent-color:var(--verde)}
-.cabecalho-cartao-consolidado>div{flex:1;min-width:0}
-.cabecalho-cartao-consolidado h3{margin:0;font-size:16px;line-height:1.45;overflow-wrap:anywhere}
-.cabecalho-cartao-consolidado p{margin:5px 0 0;font-size:12px;color:var(--suave);line-height:1.5;overflow-wrap:anywhere}
-.cabecalho-cartao-consolidado .botao-editar{flex:0 0 36px;min-height:36px}
-.dados-cartao-consolidado{padding:0 20px 16px}
-.dados-cartao-consolidado summary,.historico-cartao-consolidado summary{cursor:pointer;font-size:12px;color:var(--suave)}
-.dados-cartao-consolidado dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0 0}
-.dados-cartao-consolidado dt{font-size:11px;color:var(--suave)}
-.dados-cartao-consolidado dd{margin:4px 0 0;font-size:12px;overflow-wrap:anywhere}
-.itens-cartao-consolidado{display:grid;gap:12px;padding:0 20px 16px}
+/* Cards compactos: os detalhes e as ações ficam no modal do funcionário. */
+.grade-consolidado{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:12px;align-items:stretch}
+.cartao-resumo-consolidado{position:relative;min-width:0;border:1px solid var(--linha);border-radius:12px;background:var(--superficie)}
+.cartao-resumo-consolidado:hover,.cartao-resumo-consolidado.selecionado{border-color:var(--verde)}
+.cartao-resumo-abrir{display:flex;flex-direction:column;align-items:stretch;gap:0;width:100%;height:100%;min-height:150px;
+  padding:12px;border:0;border-radius:inherit;background:transparent;color:var(--texto);text-align:left;font:inherit;cursor:pointer}
+.cartao-resumo-abrir:hover{background:color-mix(in srgb,var(--verde) 4%,var(--superficie))}
+.nome-resumo-consolidado{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
+  min-height:32px;margin:0 24px 6px 0;font-size:13px;line-height:16px;overflow-wrap:anywhere}
+.empresa-resumo-consolidado,.setor-resumo-consolidado{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;line-height:15px}
+.empresa-resumo-consolidado{font-weight:600}
+.setor-resumo-consolidado{color:var(--suave)}
+.rodape-resumo-consolidado{display:flex;align-items:center;gap:8px;margin-top:8px;padding-top:8px;border-top:1px solid var(--linha)}
+.rodape-resumo-consolidado>span:first-child{flex:1}
+.rotulo-total-resumo{display:block;font-size:10px;color:var(--suave);margin-bottom:3px}
+.rodape-resumo-consolidado strong{font-size:14px;font-variant-numeric:tabular-nums}
+.rodape-resumo-consolidado>svg{width:16px;height:16px;color:var(--suave);flex:0 0 16px}
+.status-resumo-consolidado{padding:3px 6px;border-radius:6px;background:var(--fundo);color:var(--suave);font-size:10px}
+.selecao-resumo-consolidado{position:absolute;right:5px;top:5px;display:grid;place-items:center;width:30px;height:30px;cursor:pointer}
+.selecao-resumo-consolidado input{width:16px;height:16px;margin:0;accent-color:var(--verde);cursor:pointer}
+.cartao-resumo-consolidado :is(button,input):focus-visible{outline:3px solid var(--foco);outline-offset:3px}
+.modal-funcionario-consolidado{padding:0;margin:auto;width:min(840px,calc(100% - 32px));max-height:calc(100dvh - 48px);overflow:hidden}
+.modal-funcionario-consolidado[open]{display:flex;flex-direction:column}
+.modal-funcionario-consolidado::backdrop{background:rgba(13,31,43,.66)}
+.cabecalho-modal-funcionario{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:22px 24px 18px;border-bottom:1px solid var(--linha);flex-shrink:0}
+.cabecalho-modal-funcionario h3{margin:5px 0;font-size:20px;line-height:1.35;overflow-wrap:anywhere}
+.cabecalho-modal-funcionario p{margin:0;color:var(--suave);font-size:12px}
+.cabecalho-modal-funcionario .config-modal-fechar{flex:0 0 36px}
+.corpo-modal-funcionario{padding:20px 24px;overflow-y:auto;min-height:0;overscroll-behavior:contain}
+.acoes-modal-funcionario{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:22px}
+.acoes-modal-funcionario button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px}
+.corpo-modal-funcionario h4{font-size:14px;margin:0 0 14px}
+.cadastro-modal-funcionario{padding-bottom:20px;margin-bottom:20px;border-bottom:1px solid var(--linha)}
+.cadastro-modal-funcionario dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:0}
+.cadastro-modal-funcionario dt{font-size:10px;color:var(--suave);margin-bottom:5px}
+.cadastro-modal-funcionario dd{margin:0;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.grupos-modal-funcionario{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.rodape-modal-funcionario{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 24px;border-top:1px solid var(--linha);flex-shrink:0;background:var(--fundo)}
+.rodape-modal-funcionario>div>span:first-child{display:block;color:var(--suave);font-size:11px;margin-bottom:4px}
+.rodape-modal-funcionario strong{font-size:19px;font-variant-numeric:tabular-nums}
+.editor-vinculos-consolidado p,.ajuda-modal-funcionario{font-size:13px;line-height:1.6}
+.acoes-editor-vinculos{display:flex;justify-content:flex-end;margin-top:20px}
+.historico-cartao-consolidado summary{cursor:pointer;font-size:12px;color:var(--suave)}
 .grupo-cartao-consolidado{border:1px solid var(--linha);border-radius:10px;padding:12px}
 .grupo-cartao-consolidado header{margin-bottom:12px}
 .grupo-cartao-consolidado header>span{font-size:10px;color:var(--suave);text-transform:uppercase;letter-spacing:.4px}
-.grupo-cartao-consolidado h4{font-size:13px;margin:4px 0 0;overflow-wrap:anywhere}
+.grupo-cartao-consolidado h5{font-size:13px;margin:4px 0 0;overflow-wrap:anywhere}
 .valores-cartao-consolidado{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .campo-cartao-consolidado{min-width:0}
 .campo-cartao-consolidado>span,.campo-cartao-consolidado label>span{display:block;font-size:11px;color:var(--suave);margin-bottom:5px;overflow-wrap:anywhere}
 .campo-cartao-consolidado>strong{font-size:14px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .campo-cartao-consolidado .editor-celula{width:100%;min-width:0;max-width:none;box-sizing:border-box}
 .vazio-cartao-consolidado{font-size:13px;line-height:1.6;color:var(--suave);margin:0;padding:14px 0}
-.historico-cartao-consolidado{padding:0 20px 18px}
+.historico-cartao-consolidado{margin-top:20px}
 .historico-cartao-consolidado p{color:var(--suave);font-size:12px;line-height:1.5}
-.rodape-cartao-consolidado{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:16px 20px;border-top:1px solid var(--linha);background:var(--fundo)}
-.rodape-cartao-consolidado>div>span:first-child{display:block;color:var(--suave);font-size:11px;margin-bottom:4px}
-.rodape-cartao-consolidado strong{font-size:18px;font-variant-numeric:tabular-nums}
-.modal-vinculos-consolidado{padding:0;margin:auto;width:min(720px,calc(100% - 32px))}
-.modal-vinculos-consolidado::backdrop{background:rgba(13,31,43,.66)}
-.modal-vinculos-consolidado .config-modal-corpo{padding-top:10px}
-.modal-vinculos-consolidado p{font-size:13px;line-height:1.6}
 .busca-vinculos-consolidado{display:grid;gap:8px;font-size:12px;margin:16px 0}
 .busca-vinculos-consolidado input{width:100%;box-sizing:border-box}
 .feedback-vinculos-consolidado:empty{display:none}
@@ -997,9 +1017,12 @@ select:disabled{opacity:.62;cursor:not-allowed}
 .secao-vinculos-consolidado li span{display:block;color:var(--suave);font-size:11px;margin-top:5px}
 .acoes-vinculo-consolidado{display:flex;gap:8px;flex-wrap:wrap}
 .acoes-vinculo-consolidado button{display:inline-flex;align-items:center;gap:5px}
-.cartao-consolidado :is(button,input,summary):focus-visible{outline:3px solid var(--foco);outline-offset:3px}
+.modal-funcionario-consolidado summary:focus-visible{outline:3px solid var(--foco);outline-offset:3px}
 @media(max-width:600px){
   .grade-consolidado{grid-template-columns:minmax(0,1fr)}
-  .cabecalho-cartao-consolidado{padding:16px}
-  .valores-cartao-consolidado{grid-template-columns:minmax(0,1fr)}
+  .modal-funcionario-consolidado{width:calc(100% - 20px);max-height:calc(100dvh - 20px)}
+  .cabecalho-modal-funcionario,.corpo-modal-funcionario,.rodape-modal-funcionario{padding:16px}
+  .cabecalho-modal-funcionario h3{font-size:17px}
+  .cadastro-modal-funcionario dl{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .grupos-modal-funcionario{grid-template-columns:minmax(0,1fr)}
 }

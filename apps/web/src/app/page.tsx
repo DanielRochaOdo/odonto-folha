@@ -20,7 +20,7 @@ import ConfigCampos from './componentes/ConfigCampos';
 import Configuracoes from './componentes/Configuracoes';
 import PainelSetor from './componentes/PainelSetor';
 import CartaoFuncionarioConsolidado from './componentes/CartaoFuncionarioConsolidado';
-import EditorVinculosFuncionario from './componentes/EditorVinculosFuncionario';
+import ModalFuncionarioConsolidado from './componentes/ModalFuncionarioConsolidado';
 import type { CampoDinamico, Consolidacao, Linha } from './consolidacao';
 import { atualizarMascaraComCursor, mascaraFinal,
   numeroDaMascara, prepararMascaraParaEdicao } from './mascaras';
@@ -85,9 +85,8 @@ export default function PaginaInicial() {
   const criandoCompetenciaRef = useRef(false);
   const [abrindoCompetenciaId, setAbrindoCompetenciaId] = useState<string | null>(null);
   const abrindoCompetenciaRef = useRef(false);
-  const [editando, setEditando] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
-  const [funcionarioVinculos, setFuncionarioVinculos] = useState<Linha['funcionario'] | null>(null);
+  const [funcionarioDetalhesId, setFuncionarioDetalhesId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState('');
   const [selecionadosMassa, setSelecionadosMassa] = useState<string[]>([]);
   const [barraLateralColapsada, setBarraLateralColapsada] = useState(false);
@@ -101,6 +100,8 @@ export default function PaginaInicial() {
     revisao: number; pendencias: PendenciaFechamento[];
   } | null>(null);
   const competenciaSelecionadaResumo = competencias.find(c => c.id === competenciaSelecionada);
+  const linhaDetalhes = consolidado?.abas.flatMap(empresa => empresa.funcionarios)
+    .find(linha => linha.funcionario.id === funcionarioDetalhesId);
   const termoFuncionarioConsolidacao = buscaFuncionarioConsolidacao.trim().toLocaleLowerCase('pt-BR');
   const linhasConsolidacaoFiltradas = consolidado?.abas
     .filter(empresa => !empresaFiltroId || empresa.empresaContratanteId === empresaFiltroId)
@@ -284,7 +285,7 @@ export default function PaginaInicial() {
       if (!resposta.ok) throw new Error('Não foi possível encerrar a sessão');
       setSessao(null); setFase('visitante'); setCompetencias([]);
       setConsolidado(null); setCompetenciaSelecionada(null);
-      setEditando(null);
+      setFuncionarioDetalhesId(null);
       try { window.localStorage.removeItem(CHAVE_NAVEGACAO); } catch { /* Ignora armazenamento indisponível. */ }
     } catch (e) {
       setErro(e instanceof Error ? e.message : 'Erro ao sair');
@@ -307,7 +308,7 @@ export default function PaginaInicial() {
         { cache: 'no-store', credentials: 'include' });
       if (!resposta.ok) throw new Error(await lerErro(resposta));
       setConsolidado(await resposta.json() as Consolidacao);
-      setCompetenciaSelecionada(id); setEditando(null); setAba('Consolidação');
+      setCompetenciaSelecionada(id); setFuncionarioDetalhesId(null); setAba('Consolidação');
       salvarNavegacao('Consolidação', id);
       setFeedback('');
       return true;
@@ -514,7 +515,7 @@ export default function PaginaInicial() {
         return;
       }
       if (!resposta.ok) throw new Error(dados.erro ?? 'Não foi possível fechar a competência');
-      setModalFechamento(null); setEditando(null); setSelecionadosMassa([]);
+      setModalFechamento(null); setFuncionarioDetalhesId(null); setSelecionadosMassa([]);
       await atualizarConsolidacao(competenciaSelecionada);
       await carregarCompetencias();
       setFeedback('Competência fechada. Os lançamentos estão bloqueados.');
@@ -891,21 +892,18 @@ export default function PaginaInicial() {
                   </div>
                 </div>
               </details>}
-              <div className="grade-consolidado" aria-label="Funcion?rios do Consolidado">
+              <div className="grade-consolidado" aria-label="Funcionários do Consolidado">
                 {linhasConsolidacaoPagina.map(({ linha }) => (
                   <CartaoFuncionarioConsolidado key={linha.funcionario.id}
-                    linha={linha} consolidado={consolidado}
-                    editando={editando === linha.funcionario.id} salvando={salvando}
+                    linha={linha} nomes={consolidado.nomes} bloqueado={salvando || !!consolidado.fechadaEm}
                     selecionado={selecionadosMassa.includes(linha.funcionario.id)}
                     aoSelecionar={selecionado => setSelecionadosMassa(atual => selecionado
                       ? [...new Set([...atual, linha.funcionario.id])]
                       : atual.filter(id => id !== linha.funcionario.id))}
-                    aoEditarValores={() => setEditando(editando === linha.funcionario.id ? null : linha.funcionario.id)}
-                    aoEditarVinculos={() => { setEditando(null); setFuncionarioVinculos(linha.funcionario); }}
-                    aoSalvar={salvarCelula} />
+                    aoAbrir={() => { setErro(''); setFeedback(''); setFuncionarioDetalhesId(linha.funcionario.id); }} />
                 ))}
                 {!linhasConsolidacaoFiltradas.length && <p className="config-linha-vazia">
-                  Nenhum funcion?rio encontrado.
+                  Nenhum funcionário encontrado.
                 </p>}
               </div>
               {linhasConsolidacaoFiltradas.length > 0 && <nav className="paginacao-consolidacao"
@@ -937,10 +935,11 @@ export default function PaginaInicial() {
         </div>
         <footer className="rodape-app">OdontoFolha · Grupo Odontoart · Uso interno e restrito</footer>
       </div>
-      {funcionarioVinculos && consolidado && competenciaSelecionada && (
-        <EditorVinculosFuncionario key={competenciaSelecionada + ':' + funcionarioVinculos.id}
-          funcionario={funcionarioVinculos} competenciaId={competenciaSelecionada}
-          consolidado={consolidado} aoFechar={() => setFuncionarioVinculos(null)}
+      {linhaDetalhes && consolidado && competenciaSelecionada && (
+        <ModalFuncionarioConsolidado key={competenciaSelecionada + ':' + linhaDetalhes.funcionario.id}
+          linha={linhaDetalhes} competenciaId={competenciaSelecionada}
+          consolidado={consolidado} salvando={salvando} erro={erro} feedback={feedback}
+          aoFechar={() => setFuncionarioDetalhesId(null)} aoSalvar={salvarCelula}
           aoAtualizar={() => atualizarConsolidacao(competenciaSelecionada)} />
       )}
       {empresaResumo && consolidado && <div className="fechamento-sobreposicao"
