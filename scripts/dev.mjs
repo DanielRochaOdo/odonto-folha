@@ -12,12 +12,12 @@ if (apiSaude.hostname === 'localhost') apiSaude.hostname = '127.0.0.1';
 const processos = new Set();
 let encerrando = false;
 
-function iniciarProcesso(nome, arquivo, argumentos, diretorio, ambiente = process.env) {
+function iniciarProcesso(nome, arquivo, argumentos, diretorio, ambiente = process.env, entrada = 'inherit') {
   console.info(`[dev] Iniciando ${nome}...`);
   const processo = spawn(process.execPath, [arquivo, ...argumentos], {
     cwd: diretorio,
     env: ambiente,
-    stdio: 'inherit',
+    stdio: [entrada, 'inherit', 'inherit'],
   });
   processos.add(processo);
   processo.on('error', erro => {
@@ -74,10 +74,11 @@ try {
     console.info(`[dev] API já disponível em ${apiSaude.origin}; vou reutilizá-la.`);
   } else {
     const diretorioApi = resolve(raiz, 'apps/api');
+    // O modo watch da API lê o teclado; reserve a entrada para os menus do Next.js.
     processoApi = iniciarProcesso('API',
       resolve(diretorioApi, 'node_modules/tsx/dist/cli.mjs'),
       ['watch', 'src/server.ts'], diretorioApi,
-      { ...process.env, NODE_ENV: 'development', PORT: apiPorta });
+      { ...process.env, NODE_ENV: 'development', PORT: apiPorta }, 'ignore');
   }
 
   await aguardarApi(processoApi);
