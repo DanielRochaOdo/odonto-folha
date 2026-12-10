@@ -43,6 +43,17 @@ const adm = { usuarioId: 'adm-exemplo', perfil: 'CENTRO_CUSTO' as const,
 const central = { usuarioId: 'central-exemplo', perfil: 'CENTRO_CUSTO' as const,
   centrosCustoIds: ['centro-central'] };
 describe('Rotas operacionais protegidas, sem banco real', () => {
+  it('expõe vínculos atuais separados de lançamentos históricos no Consolidado', async () => {
+    const a = ambiente(dp);
+    a.consultar().lancamentos.push({ id: 'historico', funcionarioId: 'v1', campoId: 'c1',
+      modo: 'total', valor: 100, vigente: true });
+    a.consultar().vinculos = [];
+    const resposta = await a.app.request('/api/competencias/1/consolidacao');
+    const corpo = await resposta.json();
+    expect(corpo.vinculos).toEqual([]);
+    expect(corpo.abas[0].funcionarios[0].celulas.c1).toMatchObject({ situacao: 'preenchido', valor: 100 });
+    expect(corpo.abas[0].funcionarios[0].totalAritmetico).toBe(2100);
+  });
   it('nega por padrão todo acesso sem sessão', async () => {
     const a = ambiente();
     expect((await a.app.request('http://localhost/api/competencias')).status).toBe(401);

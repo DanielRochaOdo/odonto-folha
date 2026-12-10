@@ -87,6 +87,29 @@ export function criarRotasConfiguracao(
   app.get('/configuracao/campos', async c =>
     c.json(await deps.configuracao.listar()));
 
+  app.post('/configuracao/funcionarios/:funcionarioId/grupos/:grupoId', async c => {
+    const parametros = z.object({ funcionarioId: uuid, grupoId: uuid }).safeParse(c.req.param());
+    const corpo = z.object({ competenciaId: uuid, vinculado: z.boolean(),
+      versaoEsperada: z.number().int().nonnegative() }).strict()
+      .safeParse(await c.req.json().catch(() => null));
+    if (!parametros.success || !corpo.success)
+      return c.json({ erro: 'Confira o funcionário, o grupo e a competência.' }, 400);
+    try {
+      return c.json(await deps.configuracao.definirGrupoNoConsolidado(
+        { ...parametros.data, ...corpo.data }, c.get('sessao').usuarioId));
+    } catch (e) {
+      const mensagem = e instanceof Error ? e.message : '';
+      if (mensagem.startsWith('Conflito:')) return c.json({ erro: mensagem }, 409);
+      if (['Competência não encontrada.', 'Funcionário não encontrado nesta competência.',
+        'Benefício ou comissão não encontrado.'].includes(mensagem))
+        return c.json({ erro: mensagem }, 404);
+      if (['Reabra a competência antes de alterar os vínculos.',
+        'Ative o benefício ou comissão antes de adicionar.'].includes(mensagem))
+        return c.json({ erro: mensagem }, 400);
+      return c.json({ erro: 'Não foi possível alterar o vínculo.' }, 500);
+    }
+  });
+
   app.get('/configuracao/centros-custo', async c =>
     c.json({ centrosCusto: await deps.configuracao.listarCentrosCusto() }));
 
