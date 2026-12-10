@@ -7,7 +7,7 @@ import type { Consolidacao, Funcionario } from '../consolidacao';
 type Grupo = { id: string; nome: string; origem: 'BENEFICIO' | 'COMISSAO'; ativo: boolean };
 type Catalogo = { grupos: Grupo[]; funcionariosPorGrupo: Record<string, string[]> };
 type Props = { funcionario: Funcionario; competenciaId: string; consolidado: Consolidacao;
-  aoFechar: () => void; aoAtualizar: () => Promise<void> };
+  aoFechar: () => void; aoAtualizar: () => Promise<void>; aoOcupar: (ocupado: boolean) => void };
 
 async function lerCatalogo(signal?: AbortSignal): Promise<Catalogo> {
   const resposta = await fetch('/api/configuracao/campos', { credentials: 'include', cache: 'no-store', signal });
@@ -16,8 +16,7 @@ async function lerCatalogo(signal?: AbortSignal): Promise<Catalogo> {
 }
 
 export default function EditorVinculosFuncionario({ funcionario, competenciaId,
-  consolidado, aoFechar, aoAtualizar }: Props) {
-  const dialogo = useRef<HTMLDialogElement>(null);
+  consolidado, aoFechar, aoAtualizar, aoOcupar }: Props) {
   const operacao = useRef(false);
   const [catalogo, setCatalogo] = useState<Catalogo | null>(null);
   const [busca, setBusca] = useState('');
@@ -33,28 +32,25 @@ export default function EditorVinculosFuncionario({ funcionario, competenciaId,
 
   useEffect(() => {
     const controle = new AbortController();
-    const gatilho = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const elemento = dialogo.current;
-    elemento?.showModal();
     void lerCatalogo(controle.signal).then(setCatalogo).catch(e => {
       if (!controle.signal.aborted) setErro(e instanceof Error ? e.message : 'Não foi possível carregar a lista.');
     });
-    return () => { controle.abort(); elemento?.close(); gatilho?.focus(); };
+    return () => controle.abort();
   }, []);
 
   async function atualizar() {
     if (operacao.current) return;
-    operacao.current = true; setOcupado(true); setErro('');
+    operacao.current = true; setOcupado(true); aoOcupar(true); setErro('');
     try {
       await aoAtualizar();
       setCatalogo(await lerCatalogo()); setDesatualizado(false);
     } catch { setErro('Não foi possível atualizar. Tente novamente.'); setDesatualizado(true); }
-    finally { operacao.current = false; setOcupado(false); }
+    finally { operacao.current = false; setOcupado(false); aoOcupar(false); }
   }
 
   async function alterar(grupo: Grupo, vinculado: boolean) {
     if (operacao.current || desatualizado || consolidado.fechadaEm) return;
-    operacao.current = true; setOcupado(true); setErro(''); setFeedback('Salvando...');
+    operacao.current = true; setOcupado(true); aoOcupar(true); setErro(''); setFeedback('Salvando...');
     let salvo = false;
     try {
       const resposta = await fetch(`/api/configuracao/funcionarios/${encodeURIComponent(funcionario.id)}/grupos/${encodeURIComponent(grupo.id)}`, {
@@ -78,19 +74,11 @@ export default function EditorVinculosFuncionario({ funcionario, competenciaId,
       setFeedback('');
       setErro(salvo ? 'Vínculo salvo. Atualize a lista para conferir o resultado.'
         : `${e instanceof Error ? e.message : 'Não foi possível confirmar a alteração.'} Atualize a lista antes de tentar novamente.`);
-    } finally { operacao.current = false; setOcupado(false); }
+    } finally { operacao.current = false; setOcupado(false); aoOcupar(false); }
   }
 
-  return <dialog ref={dialogo} className="config-modal modal-vinculos-consolidado"
-    aria-labelledby="titulo-vinculos-consolidado" aria-describedby="ajuda-vinculos-consolidado"
-    onCancel={evento => { evento.preventDefault(); if (!operacao.current) aoFechar(); }}>
-    <div className="config-modal-topo">
-      <div><h3 id="titulo-vinculos-consolidado">Benefícios e comissões</h3><p>{funcionario.nome}</p></div>
-      <button type="button" className="config-modal-fechar" disabled={ocupado} onClick={aoFechar} aria-label="Fechar vínculos">
-        <XMarkIcon className="icone-inline" aria-hidden="true" />
-      </button>
-    </div>
-    <div className="config-modal-corpo">
+  return <section className="editor-vinculos-consolidado" aria-label="Editar benefícios e comissões"
+    aria-describedby="ajuda-vinculos-consolidado">
       <p id="ajuda-vinculos-consolidado">Cada alteração é salva no cadastro permanente e nesta competência.
         Outras competências existentes e lançamentos históricos são preservados.</p>
       <label className="busca-vinculos-consolidado">Buscar benefício ou comissão
@@ -132,8 +120,7 @@ export default function EditorVinculosFuncionario({ funcionario, competenciaId,
         </section>;
       })}
       {catalogo && !grupos.length && <p>Nenhum benefício ou comissão encontrado.</p>}
-    </div>
-    <div className="config-modal-acoes"><button type="button" className="botao-secundario"
-      disabled={ocupado} onClick={aoFechar}>Concluir</button></div>
-  </dialog>;
+    <div className="acoes-editor-vinculos"><button type="button" className="botao-secundario"
+      disabled={ocupado} onClick={aoFechar}>Concluir vínculos</button></div>
+  </section>;
 }
