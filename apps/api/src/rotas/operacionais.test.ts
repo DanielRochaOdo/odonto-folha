@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { CampoDinamico, Funcionario } from '@odontofolha/contracts';
 import { abrirCompetencia } from '../dominio/competencias';
-import { criarRotasOperacionais, type SessaoOperacional } from './operacionais';
+import { criarRotasOperacionais, type DependenciasOperacionais, type SessaoOperacional } from './operacionais';
 
 const competencia = { ano: 2026, mes: 10 };
 const centroAdmId = 'centro-adm';
@@ -19,7 +19,7 @@ function ambiente(sessao: SessaoOperacional | null = null, conflito = false) {
   let estado = abrirCompetencia({ competencia, funcionarios: [f], campos: [c],
     vinculos: [{ funcionarioId: 'v1', campoId: 'c1' }],
     gruposComissao: [{ grupoId: 'g1', responsavel: 'ADM', centroCustoId: centroAdmId }] });
-  const app = criarRotasOperacionais({
+  const deps: DependenciasOperacionais = {
     autenticar: async () => sessao,
     buscarCompetencia: async () => estado,
     reconciliarCamposRetroativos: async () => 0,
@@ -34,8 +34,9 @@ function ambiente(sessao: SessaoOperacional | null = null, conflito = false) {
     listarCompetencias: async () => [{ id: '1', ano: 2026, mes: 10, revisao: estado.revisao,
       fechadaEm: estado.fechadaEm, fechadaComPendencias: estado.fechadaComPendencias }],
     abrirNovaCompetencia: async (ano, mes) => ({ id: 'nova', ano, mes, revisao: 0 }),
-  });
-  return { app, consultar: () => estado };
+  };
+  const app = criarRotasOperacionais(deps);
+  return { app, deps, consultar: () => estado };
 }
 const dp = { usuarioId: 'dp-exemplo', perfil: 'DP' as const, centrosCustoIds: [] };
 const adm = { usuarioId: 'adm-exemplo', perfil: 'CENTRO_CUSTO' as const,
@@ -43,6 +44,42 @@ const adm = { usuarioId: 'adm-exemplo', perfil: 'CENTRO_CUSTO' as const,
 const central = { usuarioId: 'central-exemplo', perfil: 'CENTRO_CUSTO' as const,
   centrosCustoIds: ['centro-central'] };
 describe('Rotas operacionais protegidas, sem banco real', () => {
+  it('autentica uma única vez a listagem e continua protegendo a criação', async () => {
+    const a = ambiente(dp);
+    const autenticar = vi.spyOn(a.deps, 'autenticar');
+    expect((await a.app.request('/api/competencias')).status).toBe(200);
+    expect(autenticar).toHaveBeenCalledTimes(1);
+    autenticar.mockResolvedValue(null);
+    expect((await a.app.request('/api/competencias', { method: 'POST' })).status).toBe(401);
+    expect(autenticar).toHaveBeenCalledTimes(2);
+  });
+  it('lê o catálogo uma vez e inicia as consultas independentes sem espera entre elas', async () => {
+    const a = ambiente(dp);
+    let liberar!: () => void;
+    const espera = new Promise<void>(resolve => { liberar = resolve; });
+    const obter = a.deps.obterBeneficios;
+    const beneficios = vi.spyOn(a.deps, 'obterBeneficios').mockImplementation(async () => {
+      await espera;
+      return { ...await obter(), versao: 17 };
+    });
+    const ativos = vi.spyOn(a.deps, 'funcionariosAtivos');
+    const nomes = vi.spyOn(a.deps, 'nomesExportacao');
+    const buscar = vi.spyOn(a.deps, 'buscarCompetencia');
+    const respostaPendente = a.app.request('/api/competencias/1/consolidacao');
+    try {
+      await vi.waitFor(() => {
+        expect(beneficios).toHaveBeenCalledTimes(1);
+        expect(ativos).toHaveBeenCalledTimes(1);
+        expect(nomes).toHaveBeenCalledTimes(1);
+      });
+    } finally { liberar(); }
+    const resposta = await respostaPendente;
+    expect(resposta.status).toBe(200);
+    expect((await resposta.json()).versaoBeneficios).toBe(17);
+    expect(beneficios).toHaveBeenCalledTimes(1);
+    expect(buscar).toHaveBeenCalledWith('1', { somenteLeitura: true });
+    expect(resposta.headers.get('Cache-Control')).toBe('no-store');
+  });
   it('expõe vínculos atuais separados de lançamentos históricos no Consolidado', async () => {
     const a = ambiente(dp);
     a.consultar().lancamentos.push({ id: 'historico', funcionarioId: 'v1', campoId: 'c1',

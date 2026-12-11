@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowUpRightIcon } from '@heroicons/react/24/outline';
 import { atualizarMascaraComCursor, mascaraFinal, numeroDaMascara,
   prepararMascaraParaEdicao } from '../mascaras';
@@ -31,6 +31,8 @@ export default function PainelSetor(){
  const [erro,setErro]=useState('');
  const [aviso,setAviso]=useState('');
  const [ocupado,setOcupado]=useState(false);
+ const colunas=useMemo(()=>Array.from(new Map((detalhe?.funcionarios??[])
+   .flatMap(p=>p.campos).map(c=>[c.id,c.nome])).entries()),[detalhe]);
  const listar=useCallback(async()=>{
   const dados=await json<{competencias:Mes[]}>('/api/setor/competencias');
   setMeses(dados.competencias);return dados.competencias;
@@ -128,13 +130,11 @@ export default function PainelSetor(){
     </div>
     <div className="rolagem-tabela">
      <table className="tabela-principal"><thead><tr><th>Funcionário</th>
-      {Array.from(new Map(detalhe.funcionarios.flatMap(p=>p.campos)
-       .map(c=>[c.id,c.nome])).entries()).map(([id,nome])=><th key={id}>{nome}</th>)}
+      {colunas.map(([id,nome])=><th key={id}>{nome}</th>)}
      </tr></thead><tbody>{detalhe.funcionarios.filter(p=>p.nome.toLocaleLowerCase('pt-BR')
        .includes(buscaFuncionario.trim().toLocaleLowerCase('pt-BR'))).map(p=><tr key={p.id}>
       <td className="nome-pessoa">{p.nome}</td>
-      {Array.from(new Map(detalhe.funcionarios.flatMap(x=>x.campos)
-       .map(c=>[c.id,c.nome])).keys()).map(id=>{
+      {colunas.map(([id])=>{
         const campo=p.campos.find(c=>c.id===id);
         return <td key={id}>{!campo?'—':detalhe.concluido
          ? (campo.pendente?'Pendente':campo.tipo==='moeda'||campo.tipo==='percentual'
@@ -160,7 +160,7 @@ export default function PainelSetor(){
       })}
      </tr>)}{!detalhe.funcionarios.some(p=>p.nome.toLocaleLowerCase('pt-BR')
        .includes(buscaFuncionario.trim().toLocaleLowerCase('pt-BR')))&&<tr>
-       <td colSpan={Array.from(new Set(detalhe.funcionarios.flatMap(p=>p.campos.map(c=>c.id)))).length+1}
+       <td colSpan={colunas.length+1}
         className="config-linha-vazia">Nenhum funcionário encontrado.</td>
       </tr>}</tbody></table>
     </div>

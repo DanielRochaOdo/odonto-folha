@@ -31,7 +31,7 @@ export function criarCadastroPostgres(conexao: ConexaoFolha) {
     }).formatToParts(new Date());
     const anoAtual = Number(partesData.find(parte => parte.type === 'year')?.value);
     const mesAtual = Number(partesData.find(parte => parte.type === 'month')?.value);
-    const [empresas, setores, vinculos, pessoas, movimentos] = await Promise.all([
+    const [empresas, setores, vinculos, pessoas, movimentos, competenciasAbertas] = await Promise.all([
       db.select().from(t.empresas).orderBy(t.empresas.nome),
       db.select().from(t.setores).orderBy(t.setores.nome),
       db.select().from(t.vinculosEmpregaticios).orderBy(desc(t.vinculosEmpregaticios.criadoEm)),
@@ -39,10 +39,10 @@ export function criarCadastroPostgres(conexao: ConexaoFolha) {
       db.select().from(t.movimentacoesVinculo)
         .orderBy(desc(t.movimentacoesVinculo.anoVigencia),
           desc(t.movimentacoesVinculo.mesVigencia), desc(t.movimentacoesVinculo.criadoEm)),
+      db.select().from(t.competencias)
+        .where(isNull(t.competencias.fechadaEm))
+        .orderBy(desc(t.competencias.ano), desc(t.competencias.mes)),
     ]);
-    const competenciasAbertas = await db.select().from(t.competencias)
-      .where(isNull(t.competencias.fechadaEm))
-      .orderBy(desc(t.competencias.ano), desc(t.competencias.mes));
     const fotografados = competenciasAbertas.length
       ? await db.select().from(t.funcionariosCompetencia)
         .where(inArray(t.funcionariosCompetencia.competenciaId,
@@ -51,8 +51,12 @@ export function criarCadastroPostgres(conexao: ConexaoFolha) {
     const fotografiaPorChave = new Map(fotografados.map(item =>
       [item.competenciaId + ':' + item.vinculoId, item]));
     const pessoaPorId = new Map(pessoas.map(p => [p.id, p]));
+    const movimentosPorVinculo = new Map<string, typeof movimentos>();
     const movimentoVigentePorVinculo = new Map<string, typeof movimentos[number]>();
     for (const movimento of movimentos) {
+      const historico = movimentosPorVinculo.get(movimento.vinculoId) ?? [];
+      historico.push(movimento);
+      movimentosPorVinculo.set(movimento.vinculoId, historico);
       if (movimento.anoVigencia * 12 + movimento.mesVigencia <= anoAtual * 12 + mesAtual &&
         !movimentoVigentePorVinculo.has(movimento.vinculoId))
         movimentoVigentePorVinculo.set(movimento.vinculoId, movimento);
@@ -76,7 +80,7 @@ export function criarCadastroPostgres(conexao: ConexaoFolha) {
               Number(v.admissao.slice(5, 7)) > competencia.ano * 12 + competencia.mes)
               return false;
             const fotografia = fotografiaPorChave.get(competencia.id + ':' + v.id);
-            const movimentoVigente = movimentos.find(m => m.vinculoId === v.id &&
+            const movimentoVigente = movimentosPorVinculo.get(v.id)?.find(m =>
               m.anoVigencia * 12 + m.mesVigencia <= competencia.ano * 12 + competencia.mes);
             return !fotografia || fotografia.cpf !== (pessoaPorId.get(v.pessoaId)?.cpf ?? '') ||
               fotografia.nome !== (pessoaPorId.get(v.pessoaId)?.nome ?? '') ||

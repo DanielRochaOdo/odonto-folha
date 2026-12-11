@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { z } from '@odontofolha/contracts';
-import type { Perfil } from '@odontofolha/contracts';
+import type { Lancamento, Perfil } from '@odontofolha/contracts';
 import type { EstadoCompetencia } from '../dominio/competencias';
 import { salvarLancamento, salvarLancamentosEmMassa, concluirComissao, reabrirComissao,
   definirVinculo, fecharCompetencia, reabrirCompetencia } from '../dominio/competencias';
@@ -19,7 +19,7 @@ export type DependenciasOperacionais = {
    * de cabeçalho controlado pelo cliente. null sempre retorna HTTP 401.
    */
   autenticar: (cabecalhos: Headers) => Promise<SessaoOperacional | null>;
-  buscarCompetencia: (id: string) => Promise<EstadoCompetencia | null>;
+  buscarCompetencia: (id: string, opcoes?: { somenteLeitura: boolean }) => Promise<EstadoCompetencia | null>;
   reconciliarCamposRetroativos: (id: string, autorId: string) => Promise<number>;
   /** Compare-and-swap ATÔMICO por competência; false = conflito HTTP 409. */
   salvarSeRevisao: (id: string, revisaoAnterior: number, estado: EstadoCompetencia) => Promise<boolean>;
@@ -116,13 +116,6 @@ function erroDominio(e: unknown): { status: 400 | 403 | 409; mensagem: string } 
 /** Rotas só são montadas depois de conectar Better Auth e repositório transacional. */
 export function criarRotasOperacionais(deps: DependenciasOperacionais) {
   const app = new Hono<{ Variables: { sessao: SessaoOperacional } }>().basePath('/api');
-  app.use('/competencias', async (c, proximo) => {
-    const sessao = await deps.autenticar(c.req.raw.headers);
-    if (!sessao) return c.json({ erro: 'Sessão necessária' }, 401);
-    c.set('sessao', sessao);
-    c.header('Cache-Control', 'no-store');
-    await proximo();
-  });
   app.use('/competencias/*', async (c, proximo) => {
     const sessao = await deps.autenticar(c.req.raw.headers);
     if (!sessao) return c.json({ erro: 'Sessão necessária' }, 401);
@@ -179,11 +172,14 @@ export function criarRotasOperacionais(deps: DependenciasOperacionais) {
       return c.json({ erro: 'Sem permissão para consolidação geral' }, 403);
     const id = c.req.param('id');
     await deps.reconciliarCamposRetroativos(id, sessao.usuarioId);
-    const estado = await deps.buscarCompetencia(id);
+    const estado = await deps.buscarCompetencia(id, { somenteLeitura: true });
     if (!estado) return c.json({ erro: 'Competência não encontrada' }, 404);
-    return c.json({ ...consolidarComBeneficios(estado, await deps.obterBeneficios(), await deps.funcionariosAtivos()),
-      revisao: estado.revisao, versaoBeneficios: (await deps.obterBeneficios()).versao,
-      envios: estado.envios, vinculos: estado.vinculos, nomes: await deps.nomesExportacao(),
+    const [beneficios, ativos, nomes] = await Promise.all([
+      deps.obterBeneficios(), deps.funcionariosAtivos(), deps.nomesExportacao(),
+    ]);
+    return c.json({ ...consolidarComBeneficios(estado, beneficios, ativos),
+      revisao: estado.revisao, versaoBeneficios: beneficios.versao,
+      envios: estado.envios, vinculos: estado.vinculos, nomes,
       fechadaEm: estado.fechadaEm, fechadaPor: estado.fechadaPor,
       fechadaComPendencias: estado.fechadaComPendencias });
   });
@@ -239,7 +235,7 @@ export function criarRotasOperacionais(deps: DependenciasOperacionais) {
 
   app.get('/competencias/:id/comissoes/:grupo', async c => {
     const sessao = c.get('sessao') as SessaoOperacional;
-    const estado = await deps.buscarCompetencia(c.req.param('id'));
+    const estado = await deps.buscarCompetencia(c.req.param('id'), { somenteLeitura: true });
     if (!estado) return c.json({ erro: 'Competência não encontrada' }, 404);
     const envio = estado.envios.find(e => e.grupoId === c.req.param('grupo'));
     if (!envio) return c.json({ erro: 'Comissão não encontrada' }, 404);
@@ -251,15 +247,23 @@ export function criarRotasOperacionais(deps: DependenciasOperacionais) {
     const idsCampo = new Set(campos.map(campo => campo.id));
     const vinculados = estado.vinculos.filter(v => idsCampo.has(v.campoId));
     const idsPessoa = new Set(vinculados.map(v => v.funcionarioId));
+    const chaveCelula = (funcionarioId: string, campoId: string) => JSON.stringify([funcionarioId, campoId]);
+    const celulasVinculadas = new Set(vinculados.map(v => chaveCelula(v.funcionarioId, v.campoId)));
+    const registrosPorCelula = new Map<string, Lancamento[]>();
+    for (const lancamento of estado.lancamentos) {
+      if (!lancamento.vigente || !idsCampo.has(lancamento.campoId)) continue;
+      const chave = chaveCelula(lancamento.funcionarioId, lancamento.campoId);
+      const registros = registrosPorCelula.get(chave) ?? [];
+      registros.push(lancamento);
+      registrosPorCelula.set(chave, registros);
+    }
     const funcionarios = estado.funcionarios
       .filter(f => idsPessoa.has(f.id))
       .map(f => ({
         id: f.id, nome: f.nome,
-        campos: campos.filter(campo => vinculados.some(v =>
-          v.funcionarioId === f.id && v.campoId === campo.id))
+        campos: campos.filter(campo => celulasVinculadas.has(chaveCelula(f.id, campo.id)))
           .map(campo => {
-            const registros = estado.lancamentos.filter(l => l.vigente &&
-              l.funcionarioId === f.id && l.campoId === campo.id);
+            const registros = registrosPorCelula.get(chaveCelula(f.id, campo.id)) ?? [];
             return { id: campo.id, nome: campo.nome, tipo: campo.tipo,
               quantidadeParcelas: registros.filter(l => l.modo === 'parcela').length,
               valor: registros.length === 0 ? null
@@ -350,11 +354,14 @@ export function criarRotasOperacionais(deps: DependenciasOperacionais) {
     const sessao = c.get('sessao') as SessaoOperacional;
     if (!podeEditarConsolidacao(sessao.perfil))
       return c.json({ erro: 'Somente DP/ADMIN pode exportar a consolidação' }, 403);
-    const estado = await deps.buscarCompetencia(c.req.param('id'));
+    const estado = await deps.buscarCompetencia(c.req.param('id'), { somenteLeitura: true });
     if (!estado) return c.json({ erro: 'Competência não encontrada' }, 404);
-    const dados = consolidarComBeneficios(estado, await deps.obterBeneficios(), await deps.funcionariosAtivos());
+    const [beneficios, ativos, nomes] = await Promise.all([
+      deps.obterBeneficios(), deps.funcionariosAtivos(), deps.nomesExportacao(),
+    ]);
+    const dados = consolidarComBeneficios(estado, beneficios, ativos);
     try {
-      const arquivo = gerarXlsx(dados, await deps.nomesExportacao());
+      const arquivo = gerarXlsx(dados, nomes);
       c.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
       c.header('Content-Disposition', 'attachment; filename="odontofolha-' +
         dados.competencia.ano + '-' + String(dados.competencia.mes).padStart(2, '0') + '.xlsx"');
