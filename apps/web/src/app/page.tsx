@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowDownTrayIcon,
   ArrowLeftIcon,
@@ -22,6 +22,8 @@ import PainelSetor from './componentes/PainelSetor';
 import CartaoFuncionarioConsolidado from './componentes/CartaoFuncionarioConsolidado';
 import ModalFuncionarioConsolidado from './componentes/ModalFuncionarioConsolidado';
 import type { CampoDinamico, Consolidacao, Linha } from './consolidacao';
+import { resumirPreenchimentoBeneficio, rotulosPreenchimentoBeneficio,
+  type PreenchimentoBeneficio } from './consolidacao';
 import { atualizarMascaraComCursor, mascaraFinal,
   numeroDaMascara, prepararMascaraParaEdicao } from './mascaras';
 
@@ -94,6 +96,9 @@ export default function PaginaInicial() {
   const [valorMassa, setValorMassa] = useState('');
   const [buscaFuncionarioConsolidacao, setBuscaFuncionarioConsolidacao] = useState('');
   const [empresaFiltroId, setEmpresaFiltroId] = useState<string | null>(null);
+  const [beneficioFiltroId, setBeneficioFiltroId] = useState('');
+  const [preenchimentoFiltro, setPreenchimentoFiltro] = useState<
+    'todos' | PreenchimentoBeneficio['situacao']>('todos');
   const [empresaResumoId, setEmpresaResumoId] = useState<string | null>(null);
   const [paginaConsolidacao, setPaginaConsolidacao] = useState(1);
   const [modalFechamento, setModalFechamento] = useState<{
@@ -103,12 +108,29 @@ export default function PaginaInicial() {
   const linhaDetalhes = consolidado?.abas.flatMap(empresa => empresa.funcionarios)
     .find(linha => linha.funcionario.id === funcionarioDetalhesId);
   const termoFuncionarioConsolidacao = buscaFuncionarioConsolidacao.trim().toLocaleLowerCase('pt-BR');
+  const beneficiosFiltro = useMemo(() => {
+    const grupos = new Map<string, { id: string; nome: string; campos: CampoDinamico[] }>();
+    for (const campo of consolidado?.colunas ?? []) {
+      if (campo.origem !== 'BENEFICIO' || campo.campoOrigemDesconto) continue;
+      const grupo = grupos.get(campo.grupoId) ?? {
+        id: campo.grupoId, nome: campo.grupoNome, campos: [],
+      };
+      grupo.campos.push(campo);
+      grupos.set(grupo.id, grupo);
+    }
+    return [...grupos.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  }, [consolidado?.colunas]);
+  const beneficioFiltro = beneficiosFiltro.find(beneficio => beneficio.id === beneficioFiltroId);
   const linhasConsolidacaoFiltradas = consolidado?.abas
     .filter(empresa => !empresaFiltroId || empresa.empresaContratanteId === empresaFiltroId)
     .flatMap(empresa => empresa.funcionarios.map(linha => ({ empresa, linha })))
     .filter(({ linha }) => !termoFuncionarioConsolidacao ||
       linha.funcionario.nome.toLocaleLowerCase('pt-BR').includes(termoFuncionarioConsolidacao) ||
-      linha.funcionario.cpf.includes(buscaFuncionarioConsolidacao.trim())) ?? [];
+      linha.funcionario.cpf.includes(buscaFuncionarioConsolidacao.trim()))
+    .map(item => ({ ...item, preenchimentoBeneficio: beneficioFiltro
+      ? resumirPreenchimentoBeneficio(item.linha, beneficioFiltro.campos) : null }))
+    .filter(({ preenchimentoBeneficio }) => !preenchimentoBeneficio ||
+      preenchimentoFiltro === 'todos' || preenchimentoBeneficio.situacao === preenchimentoFiltro) ?? [];
   const totalPaginasConsolidacao = Math.max(1,
     Math.ceil(linhasConsolidacaoFiltradas.length / ITENS_POR_PAGINA));
   const paginaConsolidacaoAtual = Math.min(paginaConsolidacao, totalPaginasConsolidacao);
@@ -285,6 +307,7 @@ export default function PaginaInicial() {
       if (!resposta.ok) throw new Error('Não foi possível encerrar a sessão');
       setSessao(null); setFase('visitante'); setCompetencias([]);
       setConsolidado(null); setCompetenciaSelecionada(null);
+      setBeneficioFiltroId(''); setPreenchimentoFiltro('todos');
       setFuncionarioDetalhesId(null);
       try { window.localStorage.removeItem(CHAVE_NAVEGACAO); } catch { /* Ignora armazenamento indisponível. */ }
     } catch (e) {
@@ -302,6 +325,7 @@ export default function PaginaInicial() {
       ? `Abrindo a competência de ${nomeMes(competencia.ano, competencia.mes)}. Aguarde o carregamento dos dados.`
       : 'Abrindo competência. Aguarde o carregamento dos dados.');
     setEmpresaFiltroId(null);
+    setBeneficioFiltroId(''); setPreenchimentoFiltro('todos');
     setPaginaConsolidacao(1);
     try {
       const resposta = await fetch('/api/competencias/' + encodeURIComponent(id) + '/consolidacao',
@@ -825,6 +849,45 @@ export default function PaginaInicial() {
                 {consolidado.nomes.empresas[empresaFiltroId] ?? 'empresa não identificada'}.
                 {' '}Clique no card novamente para limpar o filtro.
               </p>}
+              <div className="filtros-preenchimento-consolidacao" role="group"
+                aria-label="Filtrar preenchimento de benefício">
+                <label>Benefício
+                  <select value={beneficioFiltro?.id ?? ''} disabled={!beneficiosFiltro.length}
+                    onChange={evento => {
+                      setBeneficioFiltroId(evento.target.value);
+                      setPreenchimentoFiltro('todos');
+                      setPaginaConsolidacao(1);
+                      setSelecionadosMassa([]);
+                    }}>
+                    <option value="">Todos os benefícios</option>
+                    {beneficiosFiltro.map(beneficio => <option key={beneficio.id}
+                      value={beneficio.id}>{beneficio.nome}</option>)}
+                  </select>
+                </label>
+                <label>Preenchimento
+                  <select value={beneficioFiltro ? preenchimentoFiltro : 'todos'}
+                    disabled={!beneficioFiltro} aria-describedby="ajuda-preenchimento-beneficio"
+                    onChange={evento => {
+                      setPreenchimentoFiltro(evento.target.value as typeof preenchimentoFiltro);
+                      setPaginaConsolidacao(1);
+                      setSelecionadosMassa([]);
+                    }}>
+                    <option value="todos">Todas as situações</option>
+                    {Object.entries(rotulosPreenchimentoBeneficio).map(([valor, rotulo]) =>
+                      <option key={valor} value={valor}>{rotulo}</option>)}
+                  </select>
+                </label>
+                {beneficioFiltro && <button type="button" className="botao-secundario"
+                  onClick={() => {
+                    setBeneficioFiltroId(''); setPreenchimentoFiltro('todos');
+                    setPaginaConsolidacao(1); setSelecionadosMassa([]);
+                  }}>Limpar filtro de benefício</button>}
+                <p id="ajuda-preenchimento-beneficio">
+                  {beneficioFiltro
+                    ? 'Preenchido: todos os campos aplicáveis têm valor. Zero conta como preenchido. Pendente: falta preencher ao menos um campo.'
+                    : 'Selecione um benefício para conferir o preenchimento por funcionário.'}
+                </p>
+              </div>
               {!!enviosComResponsavel.length &&
                 <details className="envios-consolidacao">
                   <summary>Envios de comissões · {(consolidado.envios ?? []).filter(envio =>
@@ -848,8 +911,8 @@ export default function PaginaInicial() {
                 <div className="edicao-massa-conteudo">
                   <div className="edicao-massa-selecao">
                     <button type="button" className="botao-secundario" disabled={salvando}
-                      onClick={() => setSelecionadosMassa(consolidado.abas.flatMap(a =>
-                        a.funcionarios.map(l => l.funcionario.id)))}>Selecionar todos</button>
+                      onClick={() => setSelecionadosMassa(linhasConsolidacaoFiltradas.map(
+                        ({ linha }) => linha.funcionario.id))}>Selecionar filtrados</button>
                     <button type="button" className="botao-secundario" disabled={salvando}
                       onClick={() => setSelecionadosMassa([])}>Limpar selecao</button>
                   </div>
@@ -892,17 +955,19 @@ export default function PaginaInicial() {
                 </div>
               </details>}
               <div className="grade-consolidado" aria-label="Funcionários do Consolidado">
-                {linhasConsolidacaoPagina.map(({ linha }) => (
+                {linhasConsolidacaoPagina.map(({ linha, preenchimentoBeneficio }) => (
                   <CartaoFuncionarioConsolidado key={linha.funcionario.id}
                     linha={linha} nomes={consolidado.nomes} bloqueado={salvando || !!consolidado.fechadaEm}
                     selecionado={selecionadosMassa.includes(linha.funcionario.id)}
+                    beneficio={beneficioFiltro && preenchimentoBeneficio
+                      ? { nome: beneficioFiltro.nome, ...preenchimentoBeneficio } : undefined}
                     aoSelecionar={selecionado => setSelecionadosMassa(atual => selecionado
                       ? [...new Set([...atual, linha.funcionario.id])]
                       : atual.filter(id => id !== linha.funcionario.id))}
                     aoAbrir={() => { setErro(''); setFeedback(''); setFuncionarioDetalhesId(linha.funcionario.id); }} />
                 ))}
-                {!linhasConsolidacaoFiltradas.length && <p className="config-linha-vazia">
-                  Nenhum funcionário encontrado.
+                {!linhasConsolidacaoFiltradas.length && <p className="config-linha-vazia" role="status">
+                  Nenhum funcionário encontrado para os filtros selecionados.
                 </p>}
               </div>
               {linhasConsolidacaoFiltradas.length > 0 && <nav className="paginacao-consolidacao"

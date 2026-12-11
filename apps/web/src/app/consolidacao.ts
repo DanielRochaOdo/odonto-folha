@@ -20,6 +20,29 @@ export type Linha = {
   funcionario: Funcionario; celulas: Record<string, Celula>;
   totalAritmetico: number; parcial: boolean;
 };
+export type PreenchimentoBeneficio = {
+  situacao: Celula['situacao']; preenchidos: number; aplicaveis: number;
+};
+export const rotulosPreenchimentoBeneficio: Record<Celula['situacao'], string> = {
+  preenchido: 'Preenchido', pendente: 'Pendente', nao_aplicavel: 'Não aplicável',
+};
+
+export function resumirPreenchimentoBeneficio(
+  linha: Linha, campos: CampoDinamico[],
+): PreenchimentoBeneficio {
+  let preenchidos = 0;
+  let aplicaveis = 0;
+  for (const campo of campos) {
+    // Descontos calculados não são campos de preenchimento do benefício.
+    if (campo.campoOrigemDesconto) continue;
+    const situacao = linha.celulas[campo.id]?.situacao;
+    if (situacao === 'preenchido' || situacao === 'pendente') aplicaveis++;
+    if (situacao === 'preenchido') preenchidos++;
+  }
+  return { preenchidos, aplicaveis, situacao: aplicaveis === 0 ? 'nao_aplicavel'
+    : preenchidos === aplicaveis ? 'preenchido' : 'pendente' };
+}
+
 export type AbaEmpresa = {
   empresaContratanteId: string; funcionarios: Linha[];
   totalAritmetico: number; totalSalarios: number; parcial: boolean;
