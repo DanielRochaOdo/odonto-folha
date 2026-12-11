@@ -1,6 +1,6 @@
 import type { EstadoCompetencia } from '../dominio/competencias';
 import type { Funcionario, CampoDinamico, VinculoCampo, Lancamento } from '@odontofolha/contracts';
-import { and, desc, eq, sql, tabelas, type ConexaoFolha } from '@odontofolha/database';
+import { and, desc, eq, inArray, isNull, sql, tabelas, type ConexaoFolha } from '@odontofolha/database';
 import type { DependenciasOperacionais } from '../rotas/operacionais';
 
 /**
@@ -17,14 +17,14 @@ export function criarRepositorioPostgres(
   const t = tabelas;
 
   /**
-   * Completa o retrato de uma competência aberta com campos retroativos que
-   * já existiam no cadastro. A operação é idempotente e não altera meses fechados.
+   * Completa campos e vínculos ausentes em uma competência aberta a partir do cadastro.
+   * Preserva exclusões explícitas, bloqueios e meses fechados. Retorna o total de inclusões.
    */
   async function reconciliarCamposRetroativos(id: string, autorId: string) {
     return db.transaction(async tx => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${id}))`);
       const [competencia] = await tx.select().from(t.competencias)
-        .where(eq(t.competencias.id, id)).limit(1);
+        .where(eq(t.competencias.id, id)).limit(1).for('update');
       if (!competencia || competencia.fechadaEm) return 0;
 
       const atual = competencia.ano * 12 + competencia.mes;
@@ -35,50 +35,63 @@ export function criarRepositorioPostgres(
           grupoAtivo: t.gruposDinamicos.ativo })
           .from(t.camposDinamicos)
           .innerJoin(t.gruposDinamicos, eq(t.camposDinamicos.grupoId, t.gruposDinamicos.id)),
-        tx.select({ campoId: t.camposCompetencia.campoId }).from(t.camposCompetencia)
+        tx.select({ campoId: t.camposCompetencia.campoId,
+          edicaoBloqueada: t.camposCompetencia.edicaoBloqueada }).from(t.camposCompetencia)
           .where(eq(t.camposCompetencia.competenciaId, id)),
       ]);
       const presentesIds = new Set(presentes.map(campo => campo.campoId));
-      const ausentes = campos.filter(campo => campo.ativo && campo.grupoAtivo &&
-        !presentesIds.has(campo.id) &&
+      const bloqueadosIds = new Set(presentes.filter(campo => campo.edicaoBloqueada)
+        .map(campo => campo.campoId));
+      const aplicaveis = campos.filter(campo => campo.ativo && campo.grupoAtivo &&
+        !bloqueadosIds.has(campo.id) &&
         campo.ano * 12 + campo.mes <= atual);
-      if (!ausentes.length) return 0;
+      if (!aplicaveis.length) return 0;
+      const ausentes = aplicaveis.filter(campo => !presentesIds.has(campo.id));
 
-      await tx.insert(t.camposCompetencia).values(ausentes.map(campo => ({
+      if (ausentes.length) await tx.insert(t.camposCompetencia).values(ausentes.map(campo => ({
         competenciaId: id, campoId: campo.id,
         visivelHistorico: true, edicaoBloqueada: false,
       }))).onConflictDoNothing();
 
-      const [pessoas, associados, grupos] = await Promise.all([
-        tx.select({ vinculoId: t.funcionariosCompetencia.vinculoId })
-          .from(t.funcionariosCompetencia)
-          .where(eq(t.funcionariosCompetencia.competenciaId, id)),
-        tx.select().from(t.vinculosGrupos),
-        tx.select({ id: t.gruposDinamicos.id, responsavel: t.gruposDinamicos.responsavel,
+      // A ausência é verificada no banco. Um registro com ativo=false é uma
+      // exclusão explícita e não deve ser recriado ao consultar a consolidação.
+      const faltantes = await tx.select({ vinculoId: t.vinculosGrupos.vinculoId,
+        campoId: t.camposDinamicos.id }).from(t.vinculosGrupos)
+        .innerJoin(t.camposDinamicos, eq(t.camposDinamicos.grupoId, t.vinculosGrupos.grupoId))
+        .innerJoin(t.funcionariosCompetencia, and(
+          eq(t.funcionariosCompetencia.competenciaId, id),
+          eq(t.funcionariosCompetencia.vinculoId, t.vinculosGrupos.vinculoId)))
+        .leftJoin(t.vinculosCamposCompetencia, and(
+          eq(t.vinculosCamposCompetencia.competenciaId, id),
+          eq(t.vinculosCamposCompetencia.vinculoId, t.vinculosGrupos.vinculoId),
+          eq(t.vinculosCamposCompetencia.campoId, t.camposDinamicos.id)))
+        .where(and(inArray(t.camposDinamicos.id, aplicaveis.map(campo => campo.id)),
+          isNull(t.vinculosCamposCompetencia.campoId)));
+      let quantidadeVinculos = 0;
+      const camposComVinculosNovos = new Set<string>();
+      for (let inicio = 0; inicio < faltantes.length; inicio += 1000) {
+        const incluidos = await tx.insert(t.vinculosCamposCompetencia).values(
+          faltantes.slice(inicio, inicio + 1000).map(vinculo => ({ ...vinculo,
+            competenciaId: id, ativo: true }))).onConflictDoNothing()
+          .returning({ campoId: t.vinculosCamposCompetencia.campoId });
+        quantidadeVinculos += incluidos.length;
+        for (const incluido of incluidos) camposComVinculosNovos.add(incluido.campoId);
+      }
+      if (!ausentes.length && !quantidadeVinculos) return 0;
+
+      const camposNovosIds = new Set(ausentes.map(campo => campo.id));
+      const gruposComissao = [...new Set(aplicaveis.filter(campo => campo.origem === 'COMISSAO' &&
+        (camposNovosIds.has(campo.id) || camposComVinculosNovos.has(campo.id)))
+        .map(campo => campo.grupoId))];
+      if (gruposComissao.length) {
+        const grupos = await tx.select({ id: t.gruposDinamicos.id, responsavel: t.gruposDinamicos.responsavel,
           centroCustoId: t.gruposDinamicos.centroCustoId,
           nomeCentro: t.centrosCusto.nome })
           .from(t.gruposDinamicos)
-          .leftJoin(t.centrosCusto, eq(t.gruposDinamicos.centroCustoId, t.centrosCusto.id)),
-      ]);
-      const pessoasIds = new Set(pessoas.map(pessoa => pessoa.vinculoId));
-      const gruposPorId = new Map(grupos.map(grupo => [grupo.id, grupo]));
-      const funcionariosPorGrupo = new Map<string, Set<string>>();
-      for (const associado of associados) {
-        const lista = funcionariosPorGrupo.get(associado.grupoId) ?? new Set<string>();
-        lista.add(associado.vinculoId);
-        funcionariosPorGrupo.set(associado.grupoId, lista);
-      }
-
-      for (const campo of ausentes) {
-        const funcionariosDoGrupo = funcionariosPorGrupo.get(campo.grupoId);
-        const vinculos = [...(funcionariosDoGrupo ?? [])].filter(vinculoId => pessoasIds.has(vinculoId));
-        if (vinculos.length) await tx.insert(t.vinculosCamposCompetencia).values(
-          vinculos.map(vinculoId => ({ competenciaId: id, vinculoId,
-            campoId: campo.id, ativo: true }))).onConflictDoNothing();
-
-        if (campo.origem === 'COMISSAO') {
-          const grupo = gruposPorId.get(campo.grupoId);
-          if (grupo) await tx.insert(t.enviosComissoes).values({
+          .leftJoin(t.centrosCusto, eq(t.gruposDinamicos.centroCustoId, t.centrosCusto.id))
+          .where(inArray(t.gruposDinamicos.id, gruposComissao));
+        for (const grupo of grupos) {
+          await tx.insert(t.enviosComissoes).values({
             competenciaId: id, grupoId: grupo.id,
             responsavel: grupo.nomeCentro ?? grupo.responsavel,
             centroCustoId: grupo.centroCustoId,
@@ -92,10 +105,11 @@ export function criarRepositorioPostgres(
         .where(eq(t.competencias.id, id));
       await tx.insert(t.auditoria).values({
         usuarioId: autorId, competenciaId: id, entidade: 'COMPETENCIA',
-        entidadeId: id, acao: 'CAMPOS_RETROATIVOS_RECONCILIADOS',
-        detalhes: { quantidadeCampos: ausentes.length },
+        entidadeId: id, acao: ausentes.length
+          ? 'CAMPOS_RETROATIVOS_RECONCILIADOS' : 'VINCULOS_CADASTRAIS_RECONCILIADOS',
+        detalhes: { quantidadeCampos: ausentes.length, quantidadeVinculos },
       });
-      return ausentes.length;
+      return ausentes.length + quantidadeVinculos;
     });
   }
 
