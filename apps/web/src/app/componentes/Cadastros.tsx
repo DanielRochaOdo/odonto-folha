@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent,
   type KeyboardEvent } from 'react';
 import { ArrowPathIcon, ArrowUpTrayIcon, PencilSquareIcon, UserMinusIcon } from '@heroicons/react/24/outline';
-import * as XLSX from 'xlsx';
 import { formatarData } from '../datas';
 import { atualizarMascaraComCursor, mascaraFinal, numeroDaMascara,
   prepararMascaraParaEdicao } from '../mascaras';
@@ -69,12 +68,14 @@ function valorDaLinha(linha: Record<string, unknown>, nomes: string[]) {
   const chave = Object.keys(linha).find(item => nomes.includes(normalizarCabecalho(item)));
   return chave ? linha[chave] : undefined;
 }
-function dataDaPlanilha(valor: unknown): string {
+function dataDaPlanilha(valor: unknown, analisarData: (valor: number) => {
+  y: number; m: number; d: number;
+} | null): string {
   if (valor instanceof Date && !Number.isNaN(valor.getTime())) {
     return `${valor.getFullYear()}-${String(valor.getMonth() + 1).padStart(2, '0')}-${String(valor.getDate()).padStart(2, '0')}`;
   }
   if (typeof valor === 'number') {
-    const partes = XLSX.SSF.parse_date_code(valor);
+    const partes = analisarData(valor);
     if (partes) return `${partes.y}-${String(partes.m).padStart(2, '0')}-${String(partes.d).padStart(2, '0')}`;
   }
   const texto = String(valor ?? '').trim();
@@ -89,7 +90,8 @@ function salarioDaPlanilha(valor: unknown): number {
   const normalizado = texto.includes(',') ? texto.replace(/\./g, '').replace(',', '.') : texto;
   return Number(normalizado);
 }
-function baixarModeloFuncionarios() {
+async function baixarModeloFuncionarios() {
+  const XLSX = await import('xlsx');
   const livro = XLSX.utils.book_new();
   const admissoes = XLSX.utils.aoa_to_sheet([cabecalhosAdmissao]);
   const desligamentos = XLSX.utils.aoa_to_sheet([cabecalhosDesligamento]);
@@ -128,6 +130,7 @@ export default function Cadastros({ competenciaId, competenciaVigencia, aoSincro
   const [arquivoImportacao, setArquivoImportacao] = useState('');
   const [arrastandoArquivo, setArrastandoArquivo] = useState(false);
   const [processandoImportacao, setProcessandoImportacao] = useState(false);
+  const [baixandoModelo, setBaixandoModelo] = useState(false);
   const [admissoesImportadas, setAdmissoesImportadas] = useState<LinhaAdmissaoImportada[]>([]);
   const [desligamentosImportados, setDesligamentosImportados] = useState<LinhaDesligamentoImportada[]>([]);
   const [resumoImportacao, setResumoImportacao] = useState<ResultadoImportacao[]>([]);
@@ -293,7 +296,8 @@ export default function Cadastros({ competenciaId, competenciaVigencia, aoSincro
   async function lerPlanilha(arquivo: File) {
     setErroNovo('');
     try {
-      const livro = XLSX.read(await arquivo.arrayBuffer(), { type: 'array' });
+      const [XLSX, conteudo] = await Promise.all([import('xlsx'), arquivo.arrayBuffer()]);
+      const livro = XLSX.read(conteudo, { type: 'array' });
       const planilhaAdmissoes = livro.Sheets.ADMISSOES;
       const planilhaDesligamentos = livro.Sheets.DESLIGAMENTOS;
       if (!planilhaAdmissoes || !planilhaDesligamentos)
@@ -327,7 +331,8 @@ export default function Cadastros({ competenciaId, competenciaVigencia, aoSincro
         const empresaContratante = String(valorDaLinha(linha, ['EMPRESA CONTRATANTE']) ?? '').trim();
         const empresaLotado = String(valorDaLinha(linha, ['EMPRESA DE LOTACAO', 'EMPRESA LOTADO', 'EMPRESA LOTADA']) ?? '').trim();
         const setor = String(valorDaLinha(linha, ['SETOR DE LOTACAO', 'SETOR']) ?? '').trim();
-        const admissao = dataDaPlanilha(valorDaLinha(linha, ['DATA DE ADMISSAO', 'ADMISSAO']));
+        const admissao = dataDaPlanilha(valorDaLinha(linha, ['DATA DE ADMISSAO', 'ADMISSAO']),
+          XLSX.SSF.parse_date_code);
         const salarioContratual = salarioDaPlanilha(valorDaLinha(linha,
           ['SALARIO CONTRATUAL', 'SALARIO']));
         if (![cpf, nome, cargo, empresaContratante, empresaLotado, setor, admissao].some(Boolean) &&
@@ -601,7 +606,13 @@ export default function Cadastros({ competenciaId, competenciaVigencia, aoSincro
               </div>
               <div className="cadastro-importacao-legenda">
                 <p className="cadastro-importacao-dica">Na aba ADMISSOES, informe os dados obrigatórios e os nomes de empresas e setores já cadastrados. Na aba DESLIGAMENTOS, informe o CPF de cada vínculo ativo.</p>
-                <button type="button" className="botao-secundario" onClick={baixarModeloFuncionarios}>Baixar modelo Excel</button>
+                <button type="button" className="botao-secundario" disabled={baixandoModelo}
+                  onClick={() => {
+                    setBaixandoModelo(true);
+                    void baixarModeloFuncionarios()
+                      .catch(() => setErroNovo('Não foi possível baixar o modelo. Tente novamente.'))
+                      .finally(() => setBaixandoModelo(false));
+                  }}>{baixandoModelo ? 'Preparando modelo...' : 'Baixar modelo Excel'}</button>
                 <input ref={arquivoImportacaoRef} type="file" hidden
                   accept=".xlsx,.xls" aria-label="Selecionar planilha de admissões e desligamentos"
                   onChange={e => { const arquivo = e.currentTarget.files?.[0]; if (arquivo) void lerPlanilha(arquivo); e.currentTarget.value = ''; }} />

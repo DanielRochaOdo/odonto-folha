@@ -99,7 +99,9 @@ export function criarRepositorioPostgres(
     });
   }
 
-  async function buscarCompetencia(id: string): Promise<EstadoCompetencia | null> {
+  async function buscarCompetencia(
+    id: string, opcoes?: { somenteLeitura: boolean },
+  ): Promise<EstadoCompetencia | null> {
     const [competencia] = await db.select().from(t.competencias)
       .where(eq(t.competencias.id, id)).limit(1);
     if (!competencia) return null;
@@ -140,10 +142,11 @@ export function criarRepositorioPostgres(
         vigente: t.lancamentosCompetencia.vigente,
       }).from(t.lancamentosCompetencia)
         .innerJoin(t.celulasCompetencia, eq(t.lancamentosCompetencia.celulaId, t.celulasCompetencia.id))
-        .where(eq(t.celulasCompetencia.competenciaId, id))
+        .where(and(eq(t.celulasCompetencia.competenciaId, id),
+          opcoes?.somenteLeitura ? eq(t.lancamentosCompetencia.vigente, true) : undefined))
         .orderBy(t.lancamentosCompetencia.criadoEm),
       db.select().from(t.enviosComissoes).where(eq(t.enviosComissoes.competenciaId, id)),
-      db.select().from(t.auditoria).where(eq(t.auditoria.competenciaId, id))
+      opcoes?.somenteLeitura ? [] : db.select().from(t.auditoria).where(eq(t.auditoria.competenciaId, id))
         .orderBy(t.auditoria.ocorridoEm),
     ]);
 
