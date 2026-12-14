@@ -13,6 +13,8 @@ import { criarRotasSetor } from '../rotas/setor';
 import { criarRotasOperacionais } from '../rotas/operacionais';
 import { criarRotasConta } from '../rotas/conta';
 import { criarRotasUsuarios } from '../rotas/usuarios';
+import { criarEncargosPostgres } from '../repositorios/encargos-postgres';
+import { criarRotasEncargos } from '../rotas/encargos';
 
 /**
  * Módulo completo preparado para ativação. Em ambiente não ativado, o
@@ -48,10 +50,13 @@ export function criarAplicacaoAutenticada(ambiente: AmbienteApi) {
   }));
 
   const beneficios = criarBeneficiosPostgres(identidade.conexao);
+  const encargos = criarEncargosPostgres(identidade.conexao);
+  aplicacao.route('/', criarRotasEncargos({ autenticar: identidade.autenticar, encargos }));
   const operacionais = criarRotasOperacionais({
     ...criarRepositorioPostgres(identidade.conexao),
     autenticar: identidade.autenticar,
     obterBeneficios: beneficios.carregar,
+    obterEncargos: encargos.carregar,
   });
   aplicacao.route('/', operacionais);
   aplicacao.route('/', criarRotasSetor({

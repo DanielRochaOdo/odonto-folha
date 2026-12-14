@@ -38,7 +38,9 @@ export default function CartaoFuncionarioConsolidado({ linha, nomes, bloqueado,
       <span className="rodape-resumo-consolidado">
         <span><span className="rotulo-total-resumo">Total aritmético</span>
           <strong>{dinheiro(linha.totalAritmetico)}</strong></span>
-        {linha.parcial && <span className="status-resumo-consolidado">Parcial</span>}
+        <span><span className="rotulo-total-resumo">Custo funcionário</span>
+          <strong>{dinheiro(linha.custoFuncionario)}</strong></span>
+        {linha.custoParcial && <span className="status-resumo-consolidado">Parcial</span>}
         <ChevronRightIcon className="icone-inline" aria-hidden="true" />
       </span>
     </button>

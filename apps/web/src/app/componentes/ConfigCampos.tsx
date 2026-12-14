@@ -6,6 +6,8 @@ import { atualizarMascaraComCursor, mascaraFinal, numeroDaMascara,
   prepararMascaraParaEdicao } from '../mascaras';
 import SeletorFuncionarios, { filtrosFuncionariosVazios,
   type FuncionarioSelecionavel, type OpcaoCadastroFuncionario } from './SeletorFuncionarios';
+import Encargos from './Encargos';
+import CampoPrincipal from './CampoPrincipal';
 
 type Origem = 'BENEFICIO' | 'COMISSAO';
 type Responsavel = string;
@@ -99,6 +101,7 @@ export default function ConfigCampos({ aoSincronizar }: { aoSincronizar: () => P
   const [cadastro, setCadastro] = useState<Cadastro>({ funcionarios: [], empresas: [], setores: [] });
   const { funcionarios, empresas, setores } = cadastro;
   const [aba, setAba] = useState<Origem>('BENEFICIO');
+  const [encargosAbertos, setEncargosAbertos] = useState(false);
   const [grupoId, setGrupoId] = useState('');
   const [mostrarExcluidos, setMostrarExcluidos] = useState(false);
   const [pesquisaGrupos, setPesquisaGrupos] = useState<Record<Origem, string>>({ BENEFICIO: '', COMISSAO: '' });
@@ -724,24 +727,31 @@ export default function ConfigCampos({ aoSincronizar }: { aoSincronizar: () => P
   return (
     <section className="painel-app configuracao-campos">
       <div className="config-cabecalho">
-        <h2>Gerenciar benefícios e comissões</h2>
+        <h2>Gerenciar benefícios, comissões e encargos</h2>
         <p>Crie cada cadastro em etapas e confira seus campos e funcionários.</p>
       </div>
 
       <div className="abas-configuracao" role="tablist" aria-label="Tipo de cadastro">
         {(['BENEFICIO', 'COMISSAO'] as const).map(item => (
           <button key={item} type="button" id={'aba-' + item.toLowerCase()}
-            role="tab" aria-selected={aba === item} aria-controls="painel-configuracao"
-            className={'aba-configuracao' + (aba === item ? ' selecionada' : '')}
+            role="tab" aria-selected={!encargosAbertos && aba === item} aria-controls="painel-configuracao"
+            className={'aba-configuracao' + (!encargosAbertos && aba === item ? ' selecionada' : '')}
             disabled={ocupado || carregandoBases}
-            onClick={() => mudarAba(item)}>
+            onClick={() => { setEncargosAbertos(false); mudarAba(item); }}>
             {informacoes[item].titulo}
           </button>
         ))}
+        <button type="button" id="aba-encargos" role="tab" aria-selected={encargosAbertos}
+          aria-controls="painel-encargos" className={'aba-configuracao' + (encargosAbertos ? ' selecionada' : '')}
+          disabled={ocupado || carregandoBases} onClick={() => setEncargosAbertos(true)}>Encargos</button>
       </div>
 
+      {encargosAbertos && <div id="painel-encargos" role="tabpanel" aria-labelledby="aba-encargos" className="painel-configuracao">
+        <Encargos grupos={dados.grupos} campos={dados.campos} aoSincronizar={aoSincronizar} />
+      </div>}
+
       <div id="painel-configuracao" role="tabpanel"
-        aria-labelledby={'aba-' + aba.toLowerCase()} className="painel-configuracao">
+        aria-labelledby={'aba-' + aba.toLowerCase()} className="painel-configuracao" hidden={encargosAbertos}>
         <div className="config-linha-acoes">
           <div>
             <h3>{rotulo.titulo}</h3>
@@ -867,6 +877,8 @@ export default function ConfigCampos({ aoSincronizar }: { aoSincronizar: () => P
                   </button>
                 </div>
 
+                {grupoSelecionado.ativo && <CampoPrincipal key={grupoSelecionado.id} grupoId={grupoSelecionado.id}
+                  campos={dados.campos} aoSincronizar={aoSincronizar} />}
                 {!grupoSelecionado.ativo && <p className="config-aviso-arquivado" role="status">
                   Cadastro excluído dos ativos. O histórico continua disponível; restaure-o pelo card para voltar a editar ou lançar valores.
                 </p>}

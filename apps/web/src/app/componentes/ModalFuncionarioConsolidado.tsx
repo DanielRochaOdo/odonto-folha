@@ -147,6 +147,20 @@ export default function ModalFuncionarioConsolidado({ linha, consolidado, compet
           })}</div>
           {!atribuidos.length && <p className="vazio-cartao-consolidado">Nenhum benefício ou comissão atribuído nesta competência.</p>}
         </section>
+        {consolidado.encargos.length > 0 && <section aria-label="Encargos calculados">
+          <h4>Encargos</h4>
+          <div className="valores-cartao-consolidado">{consolidado.encargos.map(encargo => {
+            const resultado = linha.encargos[encargo.id];
+            return <div className="campo-cartao-consolidado" key={encargo.id}>
+              <span>{encargo.nome} · {encargo.percentual.toLocaleString('pt-BR', { maximumFractionDigits: 4 })}%</span>
+              <strong>{typeof resultado?.valor === 'number' ? dinheiro(resultado.valor)
+                : resultado?.situacao === 'pendente' ? 'Pendente' : 'Não aplicável'}</strong>
+              {resultado?.situacao === 'pendente' && typeof resultado.valor === 'number' &&
+                <small className="parcial">Parcial</small>}
+              {resultado?.base !== null && resultado?.base !== undefined && <small>Base: {dinheiro(resultado.base)}</small>}
+            </div>;
+          })}</div>
+        </section>}
         {historicos.length > 0 && <details className="historico-cartao-consolidado">
           <summary>Histórico de itens removidos ({historicos.length})</summary>
           <p>Estes lançamentos foram preservados e continuam compondo o total.</p>
@@ -157,6 +171,8 @@ export default function ModalFuncionarioConsolidado({ linha, consolidado, compet
     <footer className="rodape-modal-funcionario">
       <div><span>Total aritmético</span><strong>{dinheiro(linha.totalAritmetico)}</strong>
         {linha.parcial && <span className="parcial">Parcial</span>}</div>
+      <div><span>Custo funcionário</span><strong>{dinheiro(linha.custoFuncionario)}</strong>
+        {linha.custoParcial && <span className="parcial">Parcial</span>}</div>
       <button type="button" className="botao-secundario" disabled={bloqueado} onClick={aoFechar}>Fechar</button>
     </footer>
   </dialog>;

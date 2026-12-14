@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CampoDinamico, Funcionario } from '@odontofolha/contracts';
+import type { CampoDinamico, CatalogoEncargos, Funcionario } from '@odontofolha/contracts';
 import { abrirCompetencia } from '../dominio/competencias';
 import { criarRotasOperacionais, type SessaoOperacional } from './operacionais';
 
@@ -15,7 +15,8 @@ const c: CampoDinamico = {
   origem: 'COMISSAO', tipo: 'moeda', classificacao: 'provento',
   ordemGlobal: 1, criadoEm: competencia,
 };
-function ambiente(sessao: SessaoOperacional | null = null, conflito = false) {
+function ambiente(sessao: SessaoOperacional | null = null, conflito = false,
+  encargos: CatalogoEncargos = { versao: 0, regras: [], principais: [] }) {
   let estado = abrirCompetencia({ competencia, funcionarios: [f], campos: [c],
     vinculos: [{ funcionarioId: 'v1', campoId: 'c1' }],
     gruposComissao: [{ grupoId: 'g1', responsavel: 'ADM', centroCustoId: centroAdmId }] });
@@ -31,6 +32,7 @@ function ambiente(sessao: SessaoOperacional | null = null, conflito = false) {
     nomesExportacao: async () => ({ empresas: { e1: 'Odontoart Exemplo' }, setores: { s1: 'Atendimento' } }),
     obterBeneficios: async () => ({ versao: 0, bases: [], excecoes: [],
       regrasDesconto: [], percentuaisDesconto: [], auditoria: [] }),
+    obterEncargos: async () => encargos,
     listarCompetencias: async () => [{ id: '1', ano: 2026, mes: 10, revisao: estado.revisao,
       fechadaEm: estado.fechadaEm, fechadaComPendencias: estado.fechadaComPendencias }],
     abrirNovaCompetencia: async (ano, mes) => ({ id: 'nova', ano, mes, revisao: 0 }),
@@ -43,6 +45,35 @@ const adm = { usuarioId: 'adm-exemplo', perfil: 'CENTRO_CUSTO' as const,
 const central = { usuarioId: 'central-exemplo', perfil: 'CENTRO_CUSTO' as const,
   centrosCustoIds: ['centro-central'] };
 describe('Rotas operacionais protegidas, sem banco real', () => {
+  it('inclui encargos parciais no custo e recalcula após preencher a base pendente', async () => {
+    const a = ambiente(dp, false, { versao: 4,
+      principais: ['1', '2'].map(numero => ({ id: 'p' + numero, grupoId: 'g' + numero,
+        campoId: 'c' + numero, inicio: competencia, revisao: Number(numero) })),
+      regras: [{ id: 'r1', encargoId: 'e1', nome: 'Encargo fictício', percentual: 10,
+        ativo: true, inicio: competencia, revisao: 3,
+        bases: [{ tipo: 'grupo', grupoId: 'g1' }, { tipo: 'grupo', grupoId: 'g2' }] },
+      { id: 'r2', encargoId: 'e2', nome: 'Dependente fictício', percentual: 50,
+        ativo: true, inicio: competencia, revisao: 4, bases: [{ tipo: 'encargo', encargoId: 'e1' }] }] });
+    a.consultar().campos.push({ ...c, id: 'c2', grupoId: 'g2', ordemGlobal: 2 });
+    a.consultar().envios.push({ ...a.consultar().envios[0], grupoId: 'g2' });
+    a.consultar().vinculos.push({ funcionarioId: 'v1', campoId: 'c2' });
+    a.consultar().lancamentos.push({ id: 'valor-ficticio', funcionarioId: 'v1', campoId: 'c1',
+      modo: 'total', valor: 80, vigente: true });
+    const antes = await (await a.app.request('/api/competencias/1/consolidacao')).json();
+    expect(antes.abas[0].funcionarios[0]).toMatchObject({ totalAritmetico: 2080,
+      totalEncargos: 12, custoFuncionario: 2092, custoParcial: true,
+      encargos: { e1: { valor: 8, situacao: 'pendente' }, e2: { valor: 4, situacao: 'pendente' } } });
+    const salvo = await a.app.request('/api/competencias/1/lancamentos', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ funcionarioId: 'v1', campoId: 'c2', valor: 20,
+        modo: 'total', versaoEsperada: 0 }),
+    });
+    expect(salvo.status).toBe(200);
+    const depois = await (await a.app.request('/api/competencias/1/consolidacao')).json();
+    expect(depois.abas[0].funcionarios[0]).toMatchObject({ totalAritmetico: 2100,
+      totalEncargos: 15, custoFuncionario: 2115, custoParcial: false,
+      encargos: { e1: { valor: 10, situacao: 'preenchido' }, e2: { valor: 5, situacao: 'preenchido' } } });
+  });
   it('expõe vínculos atuais separados de lançamentos históricos no Consolidado', async () => {
     const a = ambiente(dp);
     a.consultar().lancamentos.push({ id: 'historico', funcionarioId: 'v1', campoId: 'c1',

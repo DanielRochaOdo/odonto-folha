@@ -12,7 +12,7 @@ import type { DependenciasOperacionais } from '../rotas/operacionais';
  */
 export function criarRepositorioPostgres(
   conexao: ConexaoFolha,
-): Omit<DependenciasOperacionais, 'autenticar' | 'obterBeneficios'> {
+): Omit<DependenciasOperacionais, 'autenticar' | 'obterBeneficios' | 'obterEncargos'> {
   const { db } = conexao;
   const t = tabelas;
 

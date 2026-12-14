@@ -19,6 +19,9 @@ export type Funcionario = {
 export type Linha = {
   funcionario: Funcionario; celulas: Record<string, Celula>;
   totalAritmetico: number; parcial: boolean;
+  custoFuncionario: number; totalEncargos: number; custoParcial: boolean;
+  /** Encargo pendente com valor numérico representa uma soma parcial. */
+  encargos: Record<string, { situacao: Celula['situacao']; base: number | null; valor: number | null }>;
 };
 export type PreenchimentoBeneficio = {
   situacao: Celula['situacao']; preenchidos: number; aplicaveis: number;
@@ -46,6 +49,7 @@ export function resumirPreenchimentoBeneficio(
 export type AbaEmpresa = {
   empresaContratanteId: string; funcionarios: Linha[];
   totalAritmetico: number; totalSalarios: number; parcial: boolean;
+  custoFuncionario: number; totalEncargos: number; custoParcial: boolean;
 };
 export type Consolidacao = {
   competencia: { ano: number; mes: number };
@@ -59,6 +63,7 @@ export type Consolidacao = {
     concluido: boolean; concluidoEm: string | null; concluidoPor: string | null;
   }[];
   colunas: CampoDinamico[];
+  encargos: { id: string; nome: string; percentual: number }[];
   vinculos: { funcionarioId: string; campoId: string }[];
   percentuaisDesconto: Record<string, number>;
   abas: AbaEmpresa[];

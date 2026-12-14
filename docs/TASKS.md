@@ -55,4 +55,13 @@ código e validação correspondentes; escopo da primeira entrega é ponta a pon
 ## Restrições permanentes
 Sem push direto na main, sem credenciais/PII no GitHub, sem deploy automático,
 sem banco ou custos novos sem autorização, sem alegar testes não realizados,
-sem calcular encargos ou salário líquido oficial.
+sem calcular folha trabalhista ou salário líquido oficial. Encargos percentuais configuráveis
+seguem a ampliação aprovada em 14/12/2026, descrita em `docs/ENCARGOS.md`.
+
+## Proposta para revisão conjunta — Encargos
+
+- [ ] Revisar o PR de encargos, campos principais, custo por funcionário e exportação XLSX.
+- [ ] Escolher o novo nome do módulo; manter o nome atual até essa decisão.
+- [ ] Homologar os fluxos de criação, edição, vigência e custos com o proprietário.
+- [ ] Revisar a soma dos encargos parciais ao custo, inclusive dependências e exportação XLSX.
+- [ ] Autorizar separadamente migration e publicação em produção, após a revisão.

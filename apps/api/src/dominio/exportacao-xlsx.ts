@@ -1,4 +1,5 @@
 import type { Consolidacao } from './consolidacao';
+import type { ConsolidacaoComEncargos } from './encargos';
 
 export type NomesExportacao = { empresas: Record<string, string>; setores: Record<string, string> };
 type Arquivo = { nome: string; conteudo: string };
@@ -16,8 +17,9 @@ const celulaNumero = (r: string, n: number, estilo = 0) => {
   if (!Number.isFinite(n)) throw new Error('Valor numérico não finito');
   return '<c r="' + r + '" s="' + estilo + '"><v>' + n + '</v></c>';
 };
-const celulaFormula = (r: string, f: string, n: number) =>
-  '<c r="' + r + '" s="4"><f>' + f + '</f><v>' + n + '</v></c>';
+const celulaFormula = (r: string, f: string, n: number | null) =>
+  '<c r="' + r + '" s="4"' + (n === null ? ' t="str"' : '') + '><f>' + xml(f) +
+  '</f><v>' + (n ?? '') + '</v></c>';
 function nome(mapa: Record<string, string>, chave: string): string {
   if (!mapa[chave]?.trim()) throw new Error('Empresa ou setor sem nome cadastrado');
   return mapa[chave];
@@ -92,7 +94,9 @@ const estilos = [
  * Pendente/não aplicável = branco; zero informado = numérico 0.
  * Fórmulas horizontais e verticais, recalculadas ao editar no Excel.
  */
-export function gerarXlsx(dados: Consolidacao, nomes: NomesExportacao): Buffer {
+export function gerarXlsx(dados: Consolidacao | ConsolidacaoComEncargos, nomes: NomesExportacao): Buffer {
+  const comEncargos = 'encargos' in dados ? dados : null;
+  const encargos = comEncargos?.encargos ?? [];
   const empresas = [...dados.abas].sort((a, b) =>
     nome(nomes.empresas, a.empresaContratanteId).localeCompare(
       nome(nomes.empresas, b.empresaContratanteId), 'pt-BR'));
@@ -102,15 +106,20 @@ export function gerarXlsx(dados: Consolidacao, nomes: NomesExportacao): Buffer {
   for (const [i, aba] of empresas.entries()) {
     const tituloAba = titulo(nome(nomes.empresas, aba.empresaContratanteId), usados);
     guias.push('<sheet name="' + xml(tituloAba) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>');
-    const headers = [...fixas, ...campos.map(c => c.grupoNome + ' — ' + c.nome), 'Total aritmético'];
+    const custosAba = comEncargos?.abas.find(item => item.empresaContratanteId === aba.empresaContratanteId);
+    const indiceTotal = 8 + campos.length + encargos.length;
+    const headers = [...fixas, ...campos.map(c => c.grupoNome + ' — ' + c.nome),
+      ...encargos.map(encargo => encargo.nome + ' (' + encargo.percentual + '%)'),
+      'Total aritmético', 'Custo funcionário'];
     const ultima = ref(headers.length - 1);
     const linhas: string[] = ['<row r="1">' + headers.map((h, j) => celulaTexto(ref(j) + '1', h,
-      j < 8 || j === headers.length - 1 ? 1 : campos[j - 8].origem === 'COMISSAO' ? 2 : 3)).join('') + '</row>'];
+      j < 8 || j >= 8 + campos.length ? 1 : campos[j - 8].origem === 'COMISSAO' ? 2 : 3)).join('') + '</row>'];
     const pessoas = [...aba.funcionarios].sort((a, b) =>
       a.funcionario.nome.localeCompare(b.funcionario.nome, 'pt-BR', { sensitivity: 'base' }));
     if (pessoas.length > 1048574) throw new Error('Limite de linhas Excel excedido');
     for (const [iLinha, linha] of pessoas.entries()) {
       const r = iLinha + 2, f = linha.funcionario;
+      const custoLinha = custosAba?.funcionarios.find(item => item.funcionario.id === f.id);
       const valores = [nome(nomes.empresas, f.empresaContratanteId),
         nome(nomes.empresas, f.empresaLotadoId), nome(nomes.setores, f.setorLotacaoId),
         f.cpf, f.nome, f.cargo, f.admissao.slice(8, 10) + '/' +
@@ -132,17 +141,38 @@ export function gerarXlsx(dados: Consolidacao, nomes: NomesExportacao): Buffer {
         c.tipo === 'moeda' && c.classificacao === 'desconto' ? [ref(8 + j) + r] : []);
       const fTotal = 'SUM(' + proventos.join(',') + ')' +
         (descontos.length ? '-SUM(' + descontos.join(',') + ')' : '');
-      cells.push(celulaFormula(ultima + r, fTotal, linha.totalAritmetico));
+      for (const [j, encargo] of encargos.entries()) {
+        const resultado = custoLinha?.encargos[encargo.id];
+        if (!resultado || resultado.situacao === 'nao_aplicavel') continue;
+        const referencias = encargo.bases.flatMap(base => {
+          const valor = base.tipo === 'campo' ? linha.celulas[base.campoId] : custoLinha?.encargos[base.encargoId];
+          if (!valor || valor.situacao === 'nao_aplicavel') return [];
+          const indice = base.tipo === 'campo' ? campos.findIndex(campo => campo.id === base.campoId)
+            : encargos.findIndex(item => item.id === base.encargoId);
+          return indice < 0 ? [] : [ref(8 + (base.tipo === 'encargo' ? campos.length : 0) + indice) + r];
+        });
+        const formula = referencias.length ? 'IF(COUNT(' + referencias.join(',') + ')=0' +
+          ',"",ROUND(SUM(' + referencias.join(',') + ')*' + encargo.percentual + '/100,2))' : '0';
+        cells.push(celulaFormula(ref(8 + campos.length + j) + r, formula, resultado.valor));
+      }
+      const colunaTotal = ref(indiceTotal);
+      cells.push(celulaFormula(colunaTotal + r, fTotal, linha.totalAritmetico));
+      const referenciasCusto = [colunaTotal + r, ...encargos.map((_, j) => ref(8 + campos.length + j) + r)];
+      cells.push(celulaFormula(ultima + r, 'SUM(' + referenciasCusto.join(',') + ')',
+        custoLinha?.custoFuncionario ?? linha.totalAritmetico));
       linhas.push('<row r="' + r + '">' + cells.join('') + '</row>');
     }
     const fim = pessoas.length + 1, linhaTotal = fim + 1;
-    const totais = [celulaTexto('A' + linhaTotal, aba.parcial ? 'TOTAL PARCIAL' : 'TOTAL', 1)];
-    const colunasSoma = [7, ...campos.flatMap((c, j) => c.tipo === 'moeda' ? [j + 8] : []), headers.length - 1];
+    const totais = [celulaTexto('A' + linhaTotal, (aba.parcial || custosAba?.custoParcial) ? 'TOTAL PARCIAL' : 'TOTAL', 1)];
+    const colunasSoma = [7, ...campos.flatMap((c, j) => c.tipo === 'moeda' ? [j + 8] : []),
+      ...encargos.map((_, j) => 8 + campos.length + j), indiceTotal, headers.length - 1];
     for (const j of colunasSoma) {
       const coluna = ref(j);
       const total = j === 7 ? aba.totalSalarios
-        : j === headers.length - 1 ? aba.totalAritmetico
-          : aba.totaisMonetarios[campos[j - 8].id] ?? 0;
+        : j === headers.length - 1 ? custosAba?.custoFuncionario ?? aba.totalAritmetico
+          : j === indiceTotal ? aba.totalAritmetico
+            : j >= 8 + campos.length ? custosAba?.totaisEncargos[encargos[j - 8 - campos.length].id] ?? 0
+              : aba.totaisMonetarios[campos[j - 8].id] ?? 0;
       totais.push(celulaFormula(coluna + linhaTotal, 'SUM(' + coluna + '2:' + coluna + fim + ')', total));
     }
     linhas.push('<row r="' + linhaTotal + '">' + totais.join('') + '</row>');

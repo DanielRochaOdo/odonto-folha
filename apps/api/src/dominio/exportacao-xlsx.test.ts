@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CampoDinamico, Funcionario } from '@odontofolha/contracts';
 import { gerarConsolidacao } from './consolidacao';
 import { gerarXlsx } from './exportacao-xlsx';
+import { consolidarComEncargos } from './encargos';
 
 const competencia = { ano: 2026, mes: 10 };
 const base: Omit<Funcionario, 'id' | 'nome' | 'cpf' | 'empresaContratanteId'> = {
@@ -67,5 +68,39 @@ describe('Exportação XLSX conforme E0', () => {
   it('não exporta cadastro incompleto de empresa ou setor', () => {
     expect(() => gerarXlsx(exemplo(), { empresas: {}, setores: {} }))
       .toThrow(/Empresa ou setor sem nome/);
+  });
+  it('exporta encargos encadeados e custo ao lado do total, com fórmulas e valores em cache', () => {
+    const dados = consolidarComEncargos(exemplo(), { versao: 4,
+      principais: [{ id: 'p1', grupoId: 'x', campoId: 'desconto', inicio: competencia, revisao: 1 },
+        { id: 'p2', grupoId: 'y', campoId: 'comissao', inicio: competencia, revisao: 2 }],
+      regras: [{ id: 'r1', encargoId: 'ecg', nome: 'ECG', percentual: 10, ativo: true,
+        inicio: competencia, revisao: 3, bases: [{ tipo: 'grupo', grupoId: 'x' }, { tipo: 'grupo', grupoId: 'y' }] },
+      { id: 'r2', encargoId: 'segundo', nome: 'Sobre ECG', percentual: 50, ativo: true,
+        inicio: competencia, revisao: 4, bases: [{ tipo: 'encargo', encargoId: 'ecg' }] }] });
+    const xml = gerarXlsx(dados, nomes).toString('utf8');
+    expect(xml).toContain('r="N1" s="1" t="inlineStr"><is><t xml:space="preserve">Total aritmético');
+    expect(xml).toContain('r="O1" s="1" t="inlineStr"><is><t xml:space="preserve">Custo funcionário');
+    expect(xml).toContain('r="L2" s="4"><f>IF(COUNT(J2,I2)=0,&quot;&quot;,ROUND(SUM(J2,I2)*10/100,2))</f><v>2</v>');
+    expect(xml).toContain('r="M2" s="4"><f>IF(COUNT(L2)=0,&quot;&quot;,ROUND(SUM(L2)*50/100,2))</f><v>1</v>');
+    expect(xml).toContain('r="N2" s="4"><f>SUM(H2,I2)-SUM(J2)</f><v>1480</v>');
+    expect(xml).toContain('r="O2" s="4"><f>SUM(N2,L2,M2)</f><v>1483</v>');
+    expect(xml).toContain('r="L3" s="4" t="str"><f>IF(COUNT(I3)=0');
+  });
+  it('exporta o encargo parcial numérico e mantém a referência vazia para recalcular depois', () => {
+    const base = exemplo();
+    base.abas[0].funcionarios[0].celulas.comissao = { situacao: 'pendente', valor: null, quantidadeParcelas: 0 };
+    base.abas[0].funcionarios[0].parcial = true;
+    const dados = consolidarComEncargos(base, { versao: 4,
+      principais: [{ id: 'p1', grupoId: 'x', campoId: 'desconto', inicio: competencia, revisao: 1 },
+        { id: 'p2', grupoId: 'y', campoId: 'comissao', inicio: competencia, revisao: 2 }],
+      regras: [{ id: 'r1', encargoId: 'ecg', nome: 'ECG', percentual: 10, ativo: true,
+        inicio: competencia, revisao: 3, bases: [{ tipo: 'grupo', grupoId: 'x' }, { tipo: 'grupo', grupoId: 'y' }] },
+      { id: 'r2', encargoId: 'segundo', nome: 'Dependente', percentual: 50, ativo: true,
+        inicio: competencia, revisao: 4, bases: [{ tipo: 'encargo', encargoId: 'ecg' }] }] });
+    const xml = gerarXlsx(dados, nomes).toString('utf8');
+    expect(xml).toContain('r="L2" s="4"><f>IF(COUNT(J2,I2)=0,&quot;&quot;,ROUND(SUM(J2,I2)*10/100,2))</f><v>2</v>');
+    expect(xml).toContain('r="M2" s="4"><f>IF(COUNT(L2)=0,&quot;&quot;,ROUND(SUM(L2)*50/100,2))</f><v>1</v>');
+    expect(xml).toContain('r="O2" s="4"><f>SUM(N2,L2,M2)</f><v>1483</v>');
+    expect(xml).toContain('TOTAL PARCIAL');
   });
 });
