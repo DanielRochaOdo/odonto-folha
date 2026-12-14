@@ -28,13 +28,17 @@ O custo soma R$ 42,00 ao Total aritmético. Nenhuma alíquota legal é pré-conf
 - Ao editar, informar uma nova competência preserva as versões anteriores.
 - A taxa aceita até quatro casas decimais. O valor é arredondado a centavos depois da soma.
 - Nenhum vínculo aplicável resulta em **Não aplicável**. Zero preenchido gera zero calculado.
-- Uma base pendente deixa o encargo e seus dependentes pendentes. O custo soma os valores
-  conhecidos e mostra **Parcial**. Um campo não aplicável não é uma pendência.
+- O encargo usa os valores principais já preenchidos, mesmo com outra base pendente.
+  Seu valor parcial entra no custo e pode ser base de outro encargo, que também fica parcial.
+  Se nenhuma base tiver valor, o resultado permanece vazio. Um campo não aplicável não é pendência.
+- A API conserva `situacao: pendente` enquanto faltar alguma base. `valor` e `base` podem
+  conter os resultados parciais; `null` indica que ainda não há nenhum valor para calcular.
 - Uma dependência circular, ausente ou inativa impede o salvamento da regra.
 - Uma revisão concorrente exige atualizar os dados antes de salvar novamente.
 - O tipo e a vigência de um campo já indicado como principal são preservados.
-- O Excel contém fórmulas para encargos, dependências, total e custo. As células com bases
-  pendentes permanecem vazias até o preenchimento das referências aplicáveis.
+- O Excel calcula com as referências preenchidas e inclui encargos parciais no custo.
+  As referências vazias continuam na fórmula para recalcular quando forem preenchidas.
+  O encargo só permanece vazio quando todas as bases aplicáveis estiverem vazias.
 
 ## Impacto operacional
 
@@ -51,6 +55,9 @@ O custo soma R$ 42,00 ao Total aritmético. Nenhuma alíquota legal é pré-conf
 - **Migration:** `packages/database/drizzle/0006_encargos_custo_funcionario.sql`, gerada offline
   pelo Drizzle e aplicada apenas em homologação (`db_development`) com autorização do proprietário.
   Nenhuma migration foi aplicada em produção.
+- **Correção de valores parciais:** nenhuma migration nova. Em homologação, a vigência do
+  encargo existente e de seus campos principais foi antecipada para 10/2026 por novas versões
+  auditadas. Os lançamentos e valores dos funcionários não foram alterados.
 - **Frontend:** exige build e publicação da web para disponibilizar a nova aba no ambiente publicado.
   Nenhuma dependência nova, variável nova, permissão de banco ou recurso de infraestrutura foi criado.
 - **Produção:** permanece pendente de autorização e verificação do ambiente. Atualizar o código
@@ -70,9 +77,10 @@ posteriores de ausência dos registros. Não executar contra produção.
 
 O teste real de persistência e rollback foi executado com sucesso em homologação em 14/12/2026.
 
-Em 14/12/2026, `pnpm check` passou: build, lint, tipagem, 103 testes da API e dois testes de
-contratos (estes recuperados do cache do Turbo). O teste de integração fica desativado no gate
-normal e foi executado separadamente. O lint mantém o aviso anterior de dependência de
+Em 14/12/2026, após a correção dos valores parciais, `pnpm check` passou: build, lint,
+tipagem, 107 testes da API e dois testes de contratos executados. O teste de integração
+fica desativado no gate normal; sua execução separada ocorreu antes desta correção.
+O lint mantém o aviso anterior de dependência de
 `atualizarConsolidacao` em `page.tsx`; não há erro de lint.
 
 A conferência com Playwright usou a interface local e uma API simulada, apenas com dados
@@ -81,3 +89,9 @@ salvamento do campo principal, Escape, retorno do foco, detalhes do funcionário
 Também houve conferência visual em desktop claro e celular escuro. O exemplo exibiu
 Total aritmético de R$ 2.450,00, encargos de R$ 40,00 e R$ 2,00 e custo de R$ 2.492,00.
 O script de testes de UI do projeto ainda é um marcador; esta conferência foi separada.
+
+A correção dos valores parciais teve regressões verificadas no domínio, na API e no XLSX.
+A API recalcula o custo após preencher a base pendente e retira a indicação de parcial.
+Uma nova conferência com Playwright usou dados fictícios gerados pelo cálculo do domínio:
+Total aritmético de R$ 2.080,00, encargos parciais de R$ 8,00 e R$ 4,00 e custo de R$ 2.092,00.
+A tela exibiu os valores parciais no cartão, nos encargos e no rodapé dos detalhes.

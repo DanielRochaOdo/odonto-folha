@@ -42,3 +42,6 @@ A fonte de verdade de execução é o GitHub (código e histórico de PR/CI).
   foi aplicada em `db_development`; o teste com registros fictícios e rollback foi aprovado.
 - Essa autorização não abrange produção, novos recursos de infraestrutura ou publicação.
 - Detalhes funcionais, validação e impacto operacional estão em `docs/ENCARGOS.md`.
+- Correção confirmada pelo proprietário: bases pendentes não devem impedir a soma do encargo
+  já calculável ao custo. Os valores conhecidos geram um encargo parcial; essa condição se
+  propaga aos encargos dependentes e desaparece após o preenchimento das bases restantes.

@@ -20,6 +20,7 @@ export type Linha = {
   funcionario: Funcionario; celulas: Record<string, Celula>;
   totalAritmetico: number; parcial: boolean;
   custoFuncionario: number; totalEncargos: number; custoParcial: boolean;
+  /** Encargo pendente com valor numérico representa uma soma parcial. */
   encargos: Record<string, { situacao: Celula['situacao']; base: number | null; valor: number | null }>;
 };
 export type PreenchimentoBeneficio = {

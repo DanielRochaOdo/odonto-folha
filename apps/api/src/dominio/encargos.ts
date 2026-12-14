@@ -61,6 +61,7 @@ export type ColunaEncargo = {
   bases: ({ tipo: 'campo'; campoId: string } | { tipo: 'encargo'; encargoId: string })[];
 };
 export type ResultadoEncargo = {
+  /** Pendente pode ter valor parcial; null indica ausência de qualquer base preenchida. */
   situacao: CelulaConsolidada['situacao']; base: number | null; valor: number | null;
 };
 export type ConsolidacaoComEncargos = Omit<Consolidacao, 'abas'> & {
@@ -129,13 +130,15 @@ export function consolidarComEncargos(
         const bases = encargo.bases.map(base => base.tipo === 'campo'
           ? linha.celulas[base.campoId] : resultados[base.encargoId]);
         const aplicaveis = bases.filter(base => base && base.situacao !== 'nao_aplicavel');
+        const valoresConhecidos = aplicaveis.flatMap(item => typeof item?.valor === 'number' ? [item.valor] : []);
+        const parcial = aplicaveis.some(item => item?.situacao === 'pendente' || typeof item?.valor !== 'number');
         if (aplicaveis.length === 0) {
           resultados[encargo.id] = { situacao: 'nao_aplicavel', base: null, valor: null };
-        } else if (aplicaveis.some(base => base?.situacao === 'pendente' || typeof base?.valor !== 'number')) {
+        } else if (valoresConhecidos.length === 0) {
           resultados[encargo.id] = { situacao: 'pendente', base: null, valor: null };
         } else {
-          const base = somarCentavos(aplicaveis.map(item => centavos(item!.valor as number)));
-          resultados[encargo.id] = { situacao: 'preenchido', base: base / 100,
+          const base = somarCentavos(valoresConhecidos.map(centavos));
+          resultados[encargo.id] = { situacao: parcial ? 'pendente' : 'preenchido', base: base / 100,
             valor: calcularPercentualEncargo(base, encargo.percentual) / 100 };
         }
       }

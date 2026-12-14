@@ -153,8 +153,10 @@ export default function ModalFuncionarioConsolidado({ linha, consolidado, compet
             const resultado = linha.encargos[encargo.id];
             return <div className="campo-cartao-consolidado" key={encargo.id}>
               <span>{encargo.nome} · {encargo.percentual.toLocaleString('pt-BR', { maximumFractionDigits: 4 })}%</span>
-              <strong>{resultado?.situacao === 'preenchido' ? dinheiro(resultado.valor ?? 0)
+              <strong>{typeof resultado?.valor === 'number' ? dinheiro(resultado.valor)
                 : resultado?.situacao === 'pendente' ? 'Pendente' : 'Não aplicável'}</strong>
+              {resultado?.situacao === 'pendente' && typeof resultado.valor === 'number' &&
+                <small className="parcial">Parcial</small>}
               {resultado?.base !== null && resultado?.base !== undefined && <small>Base: {dinheiro(resultado.base)}</small>}
             </div>;
           })}</div>

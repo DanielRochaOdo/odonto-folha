@@ -151,7 +151,7 @@ export function gerarXlsx(dados: Consolidacao | ConsolidacaoComEncargos, nomes: 
             : encargos.findIndex(item => item.id === base.encargoId);
           return indice < 0 ? [] : [ref(8 + (base.tipo === 'encargo' ? campos.length : 0) + indice) + r];
         });
-        const formula = referencias.length ? 'IF(COUNT(' + referencias.join(',') + ')<' + referencias.length +
+        const formula = referencias.length ? 'IF(COUNT(' + referencias.join(',') + ')=0' +
           ',"",ROUND(SUM(' + referencias.join(',') + ')*' + encargo.percentual + '/100,2))' : '0';
         cells.push(celulaFormula(ref(8 + campos.length + j) + r, formula, resultado.valor));
       }

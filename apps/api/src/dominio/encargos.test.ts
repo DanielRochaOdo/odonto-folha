@@ -51,13 +51,38 @@ describe('Encargos percentuais e custo por funcionário', () => {
     expect(linha.totalEncargos).toBe(42);
     expect(linha.custoFuncionario).toBe(2492);
   });
-  it('propaga pendência sem transformar campo ausente em zero', () => {
+  it('soma o encargo parcial ao custo e propaga seu valor e pendência aos dependentes', () => {
     const c = catalogo();
     c.regras.push({ ...regra, id: 'r2', encargoId: 'outro', bases: [{ tipo: 'encargo', encargoId: 'ecg' }] });
     const linha = consolidarComEncargos(dados([100, null, 100, 100, 50]), c).abas[0].funcionarios[0];
-    expect(linha.encargos.ecg.situacao).toBe('pendente');
-    expect(linha.encargos.outro.valor).toBeNull();
+    expect(linha.encargos.ecg).toEqual({ situacao: 'pendente', base: 300, valor: 30 });
+    expect(linha.encargos.outro).toEqual({ situacao: 'pendente', base: 30, valor: 3 });
+    expect(linha.totalEncargos).toBe(33);
+    expect(linha.totalAritmetico).toBe(2350);
+    expect(linha.custoFuncionario).toBe(2383);
     expect(linha.custoParcial).toBe(true);
+  });
+  it('mantém resultado vazio quando nenhuma base tem valor, inclusive nos dependentes', () => {
+    const c = catalogo();
+    c.regras.push({ ...regra, id: 'r2', encargoId: 'outro', bases: [{ tipo: 'encargo', encargoId: 'ecg' }] });
+    const linha = consolidarComEncargos(dados([null, null, null, null, 50]), c).abas[0].funcionarios[0];
+    expect(linha.encargos.ecg).toEqual({ situacao: 'pendente', base: null, valor: null });
+    expect(linha.encargos.outro).toEqual({ situacao: 'pendente', base: null, valor: null });
+    expect(linha.totalEncargos).toBe(0);
+    expect(linha.custoFuncionario).toBe(2050);
+    expect(linha.custoParcial).toBe(true);
+  });
+  it('preserva zero conhecido em uma base parcial e os totais por empresa', () => {
+    const resultado = consolidarComEncargos(dados([0, null, undefined, undefined, 50]), catalogo());
+    const aba = resultado.abas[0];
+    expect(aba.funcionarios[0].encargos.ecg).toEqual({ situacao: 'pendente', base: 0, valor: 0 });
+    expect(aba.totaisEncargos.ecg).toBe(0);
+    expect(aba.custoFuncionario).toBe(2050);
+    expect(aba.custoParcial).toBe(true);
+    const comValor = consolidarComEncargos(dados([100, null, undefined, undefined, 50]), catalogo()).abas[0];
+    expect(comValor.totalEncargos).toBe(10);
+    expect(comValor.totaisEncargos.ecg).toBe(10);
+    expect(comValor.custoFuncionario).toBe(2160);
   });
   it('distingue zero explícito de não aplicável e soma apenas bases aplicáveis', () => {
     expect(consolidarComEncargos(dados([0, 0, 0, 0, 50]), catalogo())

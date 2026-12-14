@@ -80,7 +80,8 @@ consolidação**, nem apaga histórico.
 - Encargos podem usar o resultado de outros encargos. Referências circulares e dependências
   ausentes/inativas são rejeitadas, inclusive quando o problema só aparece em uma vigência futura.
 - O resultado é arredondado a centavos após aplicar o percentual à soma. Zero explícito,
-  pendência e não aplicável continuam distintos. Base pendente deixa o encargo pendente.
+  pendência e não aplicável continuam distintos. Com bases pendentes, o encargo calcula
+  sobre os valores conhecidos e permanece parcial, incluindo dependências entre encargos.
 - **Custo funcionário = Total aritmético + soma dos encargos**, por funcionário e competência.
   Cada encargo entra uma vez no custo. O Total aritmético preserva o cálculo atual.
 - O custo aparece ao lado do Total aritmético na consulta e no XLSX. Valores conhecidos de
