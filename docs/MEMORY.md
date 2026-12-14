@@ -30,3 +30,15 @@ A fonte de verdade de execução é o GitHub (código e histórico de PR/CI).
 
 ## Interface
 - `apps/web` usa `@heroicons/react`, com componentes da variante Outline para os ícones da navegação e ações já migradas.
+
+## Proposta para revisão conjunta — atualização de 14/12/2026
+
+- O proprietário autorizou implementar encargos percentuais com nome e vínculos aos valores
+  principais de benefícios/comissões ou aos resultados de outros encargos.
+- Encargo não é provento nem desconto. Seu valor soma somente ao novo **Custo funcionário**,
+  junto ao Total aritmético existente. O cálculo do Total aritmético permanece igual.
+- A nova aba será Encargos. O novo nome do módulo ainda não foi escolhido.
+- O proprietário autorizou aplicar a migration no banco de homologação. A migration `0006`
+  foi aplicada em `db_development`; o teste com registros fictícios e rollback foi aprovado.
+- Essa autorização não abrange produção, novos recursos de infraestrutura ou publicação.
+- Detalhes funcionais, validação e impacto operacional estão em `docs/ENCARGOS.md`.

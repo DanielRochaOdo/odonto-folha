@@ -7,6 +7,8 @@ import { salvarLancamento, salvarLancamentosEmMassa, concluirComissao, reabrirCo
 import { consolidarComBeneficios, type CatalogoBeneficios } from '../dominio/beneficios';
 import { gerarXlsx, type NomesExportacao } from '../dominio/exportacao-xlsx';
 import { podeEditarConsolidacao } from '../dominio/permissoes';
+import type { CatalogoEncargos } from '@odontofolha/contracts';
+import { consolidarComEncargos } from '../dominio/encargos';
 
 export type SessaoOperacional = {
   usuarioId: string;
@@ -26,6 +28,7 @@ export type DependenciasOperacionais = {
   funcionariosAtivos: () => Promise<ReadonlySet<string>>;
   nomesExportacao: () => Promise<NomesExportacao>;
   obterBeneficios: () => Promise<CatalogoBeneficios>;
+  obterEncargos: () => Promise<CatalogoEncargos>;
   listarCompetencias: () => Promise<{ id: string; ano: number; mes: number; revisao: number;
     criadaEm?: string; fechadaEm: string | null; fechadaComPendencias: boolean }[]>;
   abrirNovaCompetencia: (ano: number, mes: number, autorId: string) => Promise<{
@@ -181,8 +184,11 @@ export function criarRotasOperacionais(deps: DependenciasOperacionais) {
     await deps.reconciliarCamposRetroativos(id, sessao.usuarioId);
     const estado = await deps.buscarCompetencia(id);
     if (!estado) return c.json({ erro: 'Competência não encontrada' }, 404);
-    return c.json({ ...consolidarComBeneficios(estado, await deps.obterBeneficios(), await deps.funcionariosAtivos()),
-      revisao: estado.revisao, versaoBeneficios: (await deps.obterBeneficios()).versao,
+    const beneficios = await deps.obterBeneficios();
+    const dados = consolidarComEncargos(consolidarComBeneficios(estado, beneficios,
+      await deps.funcionariosAtivos()), await deps.obterEncargos());
+    return c.json({ ...dados,
+      revisao: estado.revisao, versaoBeneficios: beneficios.versao,
       envios: estado.envios, vinculos: estado.vinculos, nomes: await deps.nomesExportacao(),
       fechadaEm: estado.fechadaEm, fechadaPor: estado.fechadaPor,
       fechadaComPendencias: estado.fechadaComPendencias });
@@ -352,7 +358,8 @@ export function criarRotasOperacionais(deps: DependenciasOperacionais) {
       return c.json({ erro: 'Somente DP/ADMIN pode exportar a consolidação' }, 403);
     const estado = await deps.buscarCompetencia(c.req.param('id'));
     if (!estado) return c.json({ erro: 'Competência não encontrada' }, 404);
-    const dados = consolidarComBeneficios(estado, await deps.obterBeneficios(), await deps.funcionariosAtivos());
+    const dados = consolidarComEncargos(consolidarComBeneficios(estado,
+      await deps.obterBeneficios(), await deps.funcionariosAtivos()), await deps.obterEncargos());
     try {
       const arquivo = gerarXlsx(dados, await deps.nomesExportacao());
       c.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');

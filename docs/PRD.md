@@ -6,7 +6,9 @@
 ## Objetivo e limites
 Aplicação interna leve para cadastrar colaboradores, reunir valores mensais fornecidos pelos setores,
 consolidar os dados em uma tabela central e gerar planilha Excel. O sistema **não calcula folha
-trabalhista, encargos ou salário líquido oficial**. Os totais exibidos são exclusivamente aritméticos.
+trabalhista nem salário líquido oficial**. Os totais exibidos são exclusivamente aritméticos.
+Encargos configuráveis aplicam percentuais informados pelo usuário sobre valores principais
+selecionados, conforme a ampliação aprovada em 14/12/2026. Não há tabela de alíquotas legais automática.
 Não haverá importação mensal de planilhas; a planilha histórica é referência visual, não esquema fixo.
 As empresas contratantes são divisões de organização/exportação, não integrações financeiras.
 
@@ -65,6 +67,28 @@ ficam pendentes. Desvincular remove da lista normal mas **não remove valores j�
 consolidação**, nem apaga histórico.
 
 ## Competências e tabela principal
+
+### Encargos e custo por funcionário — ampliação de 14/12/2026
+
+- A configuração contém as abas Benefícios, Comissões e Encargos. O novo nome do módulo
+  continua pendente da escolha do proprietário; o nome atual permanece nesta entrega.
+- Cada encargo tem nome, percentual, vigência e vínculos com benefícios, comissões ou outros
+  encargos. Não recebe classificação de provento ou desconto.
+- A base soma somente o campo monetário principal de cada benefício/comissão vinculado.
+  Um único campo monetário disponível pode ser identificado automaticamente; com vários,
+  DP/ADMIN define o principal. Essa indicação tem histórico por competência.
+- Encargos podem usar o resultado de outros encargos. Referências circulares e dependências
+  ausentes/inativas são rejeitadas, inclusive quando o problema só aparece em uma vigência futura.
+- O resultado é arredondado a centavos após aplicar o percentual à soma. Zero explícito,
+  pendência e não aplicável continuam distintos. Base pendente deixa o encargo pendente.
+- **Custo funcionário = Total aritmético + soma dos encargos**, por funcionário e competência.
+  Cada encargo entra uma vez no custo. O Total aritmético preserva o cálculo atual.
+- O custo aparece ao lado do Total aritmético na consulta e no XLSX. Valores conhecidos de
+  encargos são somados; quando houver pendências, o custo é identificado como parcial.
+- Criação e edição gravam versões atômicas e auditadas. A vigência deve ser posterior à
+  última competência fechada para preservar períodos já publicados.
+
+### Consulta e lançamentos
 Página inicial: cards de competências mês/ano, funcionários ativos, situação de envios
 ADM/CENTRAL e última edição; filtro de ano e ordem decrescente. DP adiciona competência,
 que copia a base vigente de colaboradores/benefícios recorrentes e cria comissões vazias.

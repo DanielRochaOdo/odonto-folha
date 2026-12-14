@@ -1039,3 +1039,37 @@ select:disabled{opacity:.62;cursor:not-allowed}
   .cadastro-modal-funcionario dl{grid-template-columns:repeat(2,minmax(0,1fr))}
   .grupos-modal-funcionario{grid-template-columns:minmax(0,1fr)}
 }
+
+/* Encargos: composi??o da base e custo por funcion?rio. */
+.painel-configuracao[hidden]{display:none}
+.encargos-filtros{margin:18px 0}
+.encargos-lista{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:14px}
+.encargo-cartao{border:1px solid var(--linha);border-radius:12px;padding:18px;background:var(--superficie)}
+.encargo-cartao>div{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.encargo-cartao h4{margin:0;flex:1;font-size:15px}
+.encargo-cartao p{font-size:13px;line-height:1.6}
+.encargo-cartao>small{display:block;color:var(--suave);margin-bottom:14px}
+.encargo-status{font-size:11px;color:var(--suave)}
+.encargos-modal{width:min(760px,calc(100vw - 32px));max-height:90dvh;padding:0;border:1px solid var(--linha);overflow:auto}
+.encargos-modal::backdrop{background:rgba(5,20,25,.45)}
+.encargos-modal form{display:flex;flex-direction:column;min-height:0}
+.encargos-modal .config-progresso{margin:0;padding:14px 24px;gap:20px;list-style-position:inside}
+.encargos-modal h4:focus{outline:2px solid var(--foco);outline-offset:4px}
+.encargos-vinculos{border:1px solid var(--linha);border-radius:10px;margin:18px 0;padding:14px}
+.encargos-vinculos legend{padding:0 6px;font-size:13px;font-weight:700}
+.encargos-vinculos label{display:flex;align-items:flex-start;gap:10px;padding:10px 4px;cursor:pointer}
+.encargos-vinculos input{margin-top:4px;flex-shrink:0}
+.encargos-vinculos small{display:block;color:var(--suave);margin-top:4px;line-height:1.5}
+.encargos-vinculos p{font-size:13px;color:var(--suave)}
+.encargo-revisao dl{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.encargo-revisao dt{font-size:12px;color:var(--suave)}
+.encargo-revisao dd{margin:4px 0 0;font-weight:600}
+.encargo-revisao p{line-height:1.7;overflow-wrap:anywhere}
+.config-principal-grupo{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:16px 0;padding:16px;border:1px solid var(--linha);border-radius:10px}
+.config-principal-grupo>div{flex:1}
+.config-principal-grupo p{margin:6px 0 0;font-size:12px;color:var(--suave)}
+.config-principal-grupo>form,.config-principal-grupo>[role]{flex-basis:100%}
+.rodape-resumo-consolidado>span:nth-child(2){flex:1}
+.rodape-resumo-consolidado{flex-wrap:wrap}
+.rodape-modal-funcionario{flex-wrap:wrap}
+@media(max-width:600px){.encargos-modal .config-progresso{font-size:10px;gap:10px;padding:12px}.encargo-revisao dl{grid-template-columns:1fr}.encargos-modal .config-modal-acoes{flex-wrap:wrap}}

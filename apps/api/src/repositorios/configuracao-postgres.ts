@@ -428,6 +428,7 @@ export function criarConfiguracaoPostgres(conexao: ConexaoFolha) {
     funcionariosIds: string[];
   }, autor: string) {
     return db.transaction(async tx => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(9724102)`);
       const [grupo] = await tx.select().from(t.gruposDinamicos)
         .where(eq(t.gruposDinamicos.id, id)).limit(1);
       if (!grupo) return false;
@@ -465,6 +466,11 @@ export function criarConfiguracaoPostgres(conexao: ConexaoFolha) {
       for (const novo of camposAlterados) {
         const anterior = camposPorId.get(novo.id);
         if (!anterior) continue;
+        if (anterior.tipo !== novo.tipo || anterior.anoCriacao !== novo.ano || anterior.mesCriacao !== novo.mes) {
+          const [principal] = await tx.select({ id: t.principaisGrupo.id }).from(t.principaisGrupo)
+            .where(eq(t.principaisGrupo.campoId, novo.id)).limit(1);
+          if (principal) throw new Error('O campo principal dos encargos deve preservar seu tipo e vigência.');
+        }
         const mudouTipoOuClassificacao = anterior.tipo !== novo.tipo ||
           anterior.classificacao !== novo.classificacao;
         if (mudouTipoOuClassificacao) {
@@ -550,9 +556,16 @@ export function criarConfiguracaoPostgres(conexao: ConexaoFolha) {
 
   async function editarCampo(id: string, dados: CampoNovo, autor: string) {
     return db.transaction(async tx => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(9724102)`);
       const [campo] = await tx.select().from(t.camposDinamicos)
         .where(eq(t.camposDinamicos.id, id)).limit(1);
       if (!campo) return false;
+
+      if (campo.tipo !== dados.tipo || campo.anoCriacao !== dados.ano || campo.mesCriacao !== dados.mes) {
+        const [principal] = await tx.select({ id: t.principaisGrupo.id }).from(t.principaisGrupo)
+          .where(eq(t.principaisGrupo.campoId, id)).limit(1);
+        if (principal) throw new Error('O campo principal dos encargos deve preservar seu tipo e vigência.');
+      }
 
       const alterouTipoOuClassificacao = campo.tipo !== dados.tipo ||
         campo.classificacao !== dados.classificacao;

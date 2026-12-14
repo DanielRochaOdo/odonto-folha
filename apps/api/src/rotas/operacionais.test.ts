@@ -31,6 +31,7 @@ function ambiente(sessao: SessaoOperacional | null = null, conflito = false) {
     nomesExportacao: async () => ({ empresas: { e1: 'Odontoart Exemplo' }, setores: { s1: 'Atendimento' } }),
     obterBeneficios: async () => ({ versao: 0, bases: [], excecoes: [],
       regrasDesconto: [], percentuaisDesconto: [], auditoria: [] }),
+    obterEncargos: async () => ({ versao: 0, regras: [], principais: [] }),
     listarCompetencias: async () => [{ id: '1', ano: 2026, mes: 10, revisao: estado.revisao,
       fechadaEm: estado.fechadaEm, fechadaComPendencias: estado.fechadaComPendencias }],
     abrirNovaCompetencia: async (ano, mes) => ({ id: 'nova', ano, mes, revisao: 0 }),

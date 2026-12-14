@@ -167,6 +167,7 @@ describe('Reconciliação dos vínculos cadastrados na competência', () => {
         funcionariosAtivos: async () => new Set(['pessoa-sintetica']),
         nomesExportacao: async () => ({ empresas: {}, setores: {} }),
         obterBeneficios: async () => catalogoVazio(), listarCompetencias: async () => [],
+        obterEncargos: async () => ({ versao: 0, regras: [], principais: [] }),
         abrirNovaCompetencia: async () => null,
       });
       const resposta = await app.request(`/api/competencias/${mes.id}/consolidacao`);

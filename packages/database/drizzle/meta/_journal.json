@@ -43,6 +43,13 @@
       "when": 1793123051614,
       "tag": "0005_indice_usuarios_centros_custo",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797252924852,
+      "tag": "0006_encargos_custo_funcionario",
+      "breakpoints": true
     }
   ]
 }

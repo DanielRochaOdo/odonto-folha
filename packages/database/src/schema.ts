@@ -220,3 +220,42 @@ export const auditoria = pgTable('auditoria', {
   detalhes: jsonb('detalhes').notNull().default(sql.raw("'{}'::jsonb")),
   ocorridoEm: timestamp('ocorrido_em', { withTimezone: true }).notNull().defaultNow(),
 }, t => [index('auditoria_competencia_idx').on(t.competenciaId, t.ocorridoEm)]);
+
+/** Identidade estável; nome, percentual e bases pertencem às versões por competência. */
+export const encargos = pgTable('encargos', {
+  id: uuid('id').primaryKey(),
+  criadoEm: timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
+});
+export const regrasEncargo = pgTable('regras_encargo', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  encargoId: uuid('encargo_id').notNull().references(() => encargos.id),
+  nome: text('nome').notNull(),
+  percentual: numeric('percentual', { precision: 12, scale: 4 }).notNull(),
+  anoInicio: integer('ano_inicio').notNull(),
+  mesInicio: integer('mes_inicio').notNull(),
+  ativo: boolean('ativo').notNull(),
+  revisao: bigint('revisao', { mode: 'number' }).notNull().unique(),
+  autorId: text('autor_id').notNull(),
+  criadoEm: timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
+}, t => [index('regras_encargo_vigencia_idx').on(t.encargoId, t.anoInicio, t.mesInicio),
+  check('regras_encargo_percentual_valido', sql.raw('percentual >= 0')),
+  check('regras_encargo_vigencia_valida', sql.raw('ano_inicio BETWEEN 2000 AND 2200 AND mes_inicio BETWEEN 1 AND 12'))]);
+export const basesEncargo = pgTable('bases_encargo', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  regraId: uuid('regra_id').notNull().references(() => regrasEncargo.id),
+  grupoId: uuid('grupo_id').references(() => gruposDinamicos.id),
+  encargoBaseId: uuid('encargo_base_id').references(() => encargos.id),
+}, t => [uniqueIndex('bases_encargo_grupo_unico').on(t.regraId, t.grupoId),
+  uniqueIndex('bases_encargo_encargo_unico').on(t.regraId, t.encargoBaseId),
+  check('bases_encargo_uma_origem', sql.raw('num_nonnulls(grupo_id, encargo_base_id) = 1'))]);
+export const principaisGrupo = pgTable('principais_grupo', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  grupoId: uuid('grupo_id').notNull().references(() => gruposDinamicos.id),
+  campoId: uuid('campo_id').notNull().references(() => camposDinamicos.id),
+  anoInicio: integer('ano_inicio').notNull(),
+  mesInicio: integer('mes_inicio').notNull(),
+  revisao: bigint('revisao', { mode: 'number' }).notNull().unique(),
+  autorId: text('autor_id').notNull(),
+  criadoEm: timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
+}, t => [index('principais_grupo_vigencia_idx').on(t.grupoId, t.anoInicio, t.mesInicio),
+  check('principais_grupo_vigencia_valida', sql.raw('ano_inicio BETWEEN 2000 AND 2200 AND mes_inicio BETWEEN 1 AND 12'))]);
