@@ -1,9 +1,12 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
-import EstruturaOrganizacional from './EstruturaOrganizacional';
-import CentrosCusto from './CentrosCusto';
-import Usuarios from './Usuarios';
+import dynamic from 'next/dynamic';
+import CarregandoModulo from './CarregandoModulo';
+
+const EstruturaOrganizacional = dynamic(() => import('./EstruturaOrganizacional'), { loading: CarregandoModulo });
+const CentrosCusto = dynamic(() => import('./CentrosCusto'), { loading: CarregandoModulo });
+const Usuarios = dynamic(() => import('./Usuarios'), { loading: CarregandoModulo });
 
 type DadosAuth = { user?: { email?: string } } | null;
 

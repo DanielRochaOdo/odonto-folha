@@ -289,9 +289,12 @@ function validarGrupo(estado: EstadoCompetencia, grupoId: string, ator: AtorFolh
   return envio;
 }
 export function pendenciasComissao(estado: EstadoCompetencia, grupoId: string): string[] {
-  const campos = estado.campos.filter(c => c.origem === 'COMISSAO' && c.grupoId === grupoId);
-  return estado.vinculos.filter(v => campos.some(c => c.id === v.campoId) &&
-    registrosVigentes(estado, v.funcionarioId, v.campoId).length === 0)
+  const campos = new Set(estado.campos.filter(c => c.origem === 'COMISSAO' && c.grupoId === grupoId)
+    .map(c => c.id));
+  const preenchidos = new Set(estado.lancamentos.filter(l => l.vigente && campos.has(l.campoId))
+    .map(l => JSON.stringify([l.funcionarioId, l.campoId])));
+  return estado.vinculos.filter(v => campos.has(v.campoId) &&
+    !preenchidos.has(JSON.stringify([v.funcionarioId, v.campoId])))
     .map(v => v.funcionarioId + ':' + v.campoId);
 }
 export function concluirComissao(

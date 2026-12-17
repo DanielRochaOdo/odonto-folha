@@ -207,12 +207,21 @@ export function consolidarComBeneficios(
   estado: EstadoCompetencia, catalogo: CatalogoBeneficios,
   funcionariosAtualmenteAtivos: ReadonlySet<string>,
 ) {
+  const chaveCelula = (funcionarioId: string, campoId: string) => JSON.stringify([funcionarioId, campoId]);
+  const camposPorId = new Map(estado.campos.map(campo => [campo.id, campo]));
+  const lancados = new Set(estado.lancamentos.filter(l => l.vigente)
+    .map(l => chaveCelula(l.funcionarioId, l.campoId)));
+  const bases = indexarVigentes(catalogo.bases, estado.competencia,
+    item => chaveCelula(item.funcionarioId, item.campoId));
+  // A última exceção na ordem do catálogo prevalece, inclusive quando o valor é zero.
+  const excecoes = new Map(catalogo.excecoes.filter(item => igual(item.competencia, estado.competencia))
+    .map(item => [chaveCelula(item.funcionarioId, item.campoId), item]));
   const artificiais = estado.vinculos.flatMap(v => {
-    const campo = estado.campos.find(c => c.id === v.campoId);
+    const campo = camposPorId.get(v.campoId);
     if (!campo || campo.origem !== 'BENEFICIO') return [];
-    if (estado.lancamentos.some(l => l.vigente && l.funcionarioId === v.funcionarioId &&
-      l.campoId === v.campoId)) return [];
-    const valor = obterBeneficio(catalogo, v.funcionarioId, v.campoId, estado.competencia);
+    const chave = chaveCelula(v.funcionarioId, v.campoId);
+    if (lancados.has(chave)) return [];
+    const valor = excecoes.get(chave)?.valor ?? bases.get(chave)?.valor ?? null;
     if (valor === null) return [];
     return [{ id: 'base:' + estado.competencia.ano + ':' + estado.competencia.mes + ':' +
       v.funcionarioId + ':' + v.campoId, funcionarioId: v.funcionarioId,
@@ -226,50 +235,44 @@ export function consolidarComBeneficios(
     lancamentosDaCompetencia: [...estado.lancamentos, ...artificiais],
   };
   const consolidacaoBase = gerarConsolidacao(dados);
-  const vigencia = ordem(estado.competencia);
-  const regras = catalogo.regrasDesconto.filter(regra => ordem(regra.inicio) <= vigencia)
-    .reduce<RegraDescontoBeneficio[]>((atuais, regra) => {
-      const indice = atuais.findIndex(item => item.campoOrigemId === regra.campoOrigemId);
-      if (indice < 0) return [...atuais, regra];
-      const anterior = atuais[indice];
-      if (anterior && (ordem(regra.inicio) > ordem(anterior.inicio) ||
-        (ordem(regra.inicio) === ordem(anterior.inicio) && regra.criadaEm > anterior.criadaEm)))
-        return atuais.map((item, i) => i === indice ? regra : item);
-      return atuais;
-    }, []).filter(regra => regra.ativo);
-  const colunasDesconto = regras.flatMap(regra => {
-    const origem = estado.campos.find(campo => campo.id === regra.campoOrigemId &&
-      campo.origem === 'BENEFICIO' && campo.tipo === 'moeda');
-    if (!origem) return [];
+  const regras = [...indexarVigentes(catalogo.regrasDesconto, estado.competencia,
+    item => item.campoOrigemId).values()].filter(regra => regra.ativo);
+  const ultimaOrdem = estado.campos.reduce((maior, campo) => Math.max(maior, campo.ordemGlobal), 0);
+  const colunasDesconto = regras.flatMap((regra, indice) => {
+    const origem = camposPorId.get(regra.campoOrigemId);
+    if (!origem || origem.origem !== 'BENEFICIO' || origem.tipo !== 'moeda') return [];
     return [{ ...origem, id: regra.campoDescontoId, nome: regra.nomeColuna,
       tipo: 'moeda' as const, classificacao: 'desconto' as const,
       campoOrigemDesconto: regra.campoOrigemId,
-      ordemGlobal: Math.max(0, ...estado.campos.map(campo => campo.ordemGlobal)) +
-        regras.indexOf(regra) + 1 }];
+      ordemGlobal: ultimaOrdem + indice + 1 }];
   });
   if (!colunasDesconto.length)
     return { ...consolidacaoBase, percentuaisDesconto: {} as Record<string, number> };
 
-  const linhasBase = consolidacaoBase.abas.flatMap(aba => aba.funcionarios);
+  const linhasBase = new Map(consolidacaoBase.abas.flatMap(aba => aba.funcionarios)
+    .map(linha => [linha.funcionario.id, linha]));
+  const percentuais = indexarVigentes(catalogo.percentuaisDesconto, estado.competencia,
+    item => chaveCelula(item.funcionarioId, item.campoOrigemId));
+  const vinculosPorCampo = new Map<string, VinculoCampo[]>();
+  for (const vinculo of estado.vinculos) {
+    const lista = vinculosPorCampo.get(vinculo.campoId) ?? [];
+    lista.push(vinculo);
+    vinculosPorCampo.set(vinculo.campoId, lista);
+  }
   const vinculosDesconto: VinculoCampo[] = [];
   const lancamentosDesconto: Lancamento[] = [];
   const taxas: Record<string, number> = {};
   for (const coluna of colunasDesconto) {
     const regra = regras.find(item => item.campoDescontoId === coluna.id);
     if (!regra) continue;
-    for (const vinculo of estado.vinculos.filter(item => item.campoId === regra.campoOrigemId)) {
-      const linha = linhasBase.find(item => item.funcionario.id === vinculo.funcionarioId);
+    for (const vinculo of vinculosPorCampo.get(regra.campoOrigemId) ?? []) {
+      const linha = linhasBase.get(vinculo.funcionarioId);
       const celulaOrigem = linha?.celulas[regra.campoOrigemId];
       // A coluna calculada só se aplica quando existe valor para usar como base.
       if (!linha || celulaOrigem?.situacao !== 'preenchido' ||
         typeof celulaOrigem.valor !== 'number') continue;
-      const percentual = catalogo.percentuaisDesconto
-        .filter(item => item.campoOrigemId === regra.campoOrigemId &&
-          item.funcionarioId === vinculo.funcionarioId && ordem(item.inicio) <= vigencia)
-        .reduce<PercentualDescontoBeneficio | undefined>((atual, item) =>
-          !atual || ordem(item.inicio) > ordem(atual.inicio) ||
-          (ordem(item.inicio) === ordem(atual.inicio) && item.criadaEm > atual.criadaEm)
-            ? item : atual, undefined)?.percentual ?? regra.percentualPadrao;
+      const percentual = percentuais.get(chaveCelula(vinculo.funcionarioId,
+        regra.campoOrigemId))?.percentual ?? regra.percentualPadrao;
       const desconto = centavos(celulaOrigem.valor * percentual / 100);
       vinculosDesconto.push({ funcionarioId: vinculo.funcionarioId, campoId: coluna.id });
       lancamentosDesconto.push({ id: 'desconto:' + estado.competencia.ano + ':' +
@@ -286,4 +289,21 @@ export function consolidarComBeneficios(
     lancamentosDaCompetencia: [...dados.lancamentosDaCompetencia, ...lancamentosDesconto],
   });
   return { ...consolidacao, percentuaisDesconto: taxas };
+}
+
+/** Índice restrito a esta leitura; não conserva dados entre sessões ou requisições. */
+function indexarVigentes<T extends { inicio: Competencia; criadaEm: string }>(
+  registros: T[], competencia: Competencia, chave: (item: T) => string,
+): Map<string, T> {
+  const vigencia = ordem(competencia);
+  const indice = new Map<string, T>();
+  for (const item of registros) {
+    if (ordem(item.inicio) > vigencia) continue;
+    const id = chave(item);
+    const anterior = indice.get(id);
+    if (!anterior || ordem(item.inicio) > ordem(anterior.inicio) ||
+      (ordem(item.inicio) === ordem(anterior.inicio) && item.criadaEm > anterior.criadaEm))
+      indice.set(id, item);
+  }
+  return indice;
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import dynamic from 'next/dynamic';
 import {
   ArrowDownTrayIcon,
   ArrowLeftIcon,
@@ -15,15 +16,17 @@ import {
   RectangleGroupIcon,
   UserGroupIcon,
 } from '@heroicons/react/24/outline';
-import Cadastros from './componentes/Cadastros';
-import ConfigCampos from './componentes/ConfigCampos';
-import Configuracoes from './componentes/Configuracoes';
-import PainelSetor from './componentes/PainelSetor';
+import CarregandoModulo from './componentes/CarregandoModulo';
 import CartaoFuncionarioConsolidado from './componentes/CartaoFuncionarioConsolidado';
 import ModalFuncionarioConsolidado from './componentes/ModalFuncionarioConsolidado';
 import type { CampoDinamico, Consolidacao, Linha } from './consolidacao';
 import { atualizarMascaraComCursor, mascaraFinal,
   numeroDaMascara, prepararMascaraParaEdicao } from './mascaras';
+
+const Cadastros = dynamic(() => import('./componentes/Cadastros'), { loading: CarregandoModulo });
+const ConfigCampos = dynamic(() => import('./componentes/ConfigCampos'), { loading: CarregandoModulo });
+const Configuracoes = dynamic(() => import('./componentes/Configuracoes'), { loading: CarregandoModulo });
+const PainelSetor = dynamic(() => import('./componentes/PainelSetor'), { loading: CarregandoModulo });
 
 type Perfil = 'ADMIN' | 'DP' | 'CENTRO_CUSTO';
 type Sessao = { usuarioId: string; perfil: Perfil; centrosCustoIds: string[] };
@@ -165,7 +168,8 @@ export default function PaginaInicial() {
   }
 
   async function atualizarModuloPrincipal() {
-    if (competenciaSelecionada) await atualizarConsolidacao(competenciaSelecionada);
+    // Ao voltar à aba, navegar já consulta a consolidação atualizada.
+    if (aba === 'Consolidação' && competenciaSelecionada) await atualizarConsolidacao(competenciaSelecionada);
   }
 
   function idsSelecionadosAplicaveis(campoId: string) {
@@ -638,9 +642,13 @@ export default function PaginaInicial() {
             onClick={() => navegar('Painel')}><CalendarDaysIcon className="icone-navegacao" aria-hidden="true" /><span>Competências</span></button>
           {permiteDp(sessao!.perfil) && <button className={aba === 'Cadastros' ? 'ativo' : ''}
             aria-label="Cadastros" title="Cadastros"
+            onPointerEnter={() => { void import('./componentes/Cadastros').catch(() => undefined); }}
+            onFocus={() => { void import('./componentes/Cadastros').catch(() => undefined); }}
             onClick={() => navegar('Cadastros')}><UserGroupIcon className="icone-navegacao" aria-hidden="true" /><span>Cadastros</span></button>}
           {permiteDp(sessao!.perfil) && <button className={aba === 'Configuração' ? 'ativo' : ''}
             aria-label="Benefícios e comissões" title="Benefícios e comissões"
+            onPointerEnter={() => { void import('./componentes/ConfigCampos').catch(() => undefined); }}
+            onFocus={() => { void import('./componentes/ConfigCampos').catch(() => undefined); }}
             onClick={() => navegar('Configuração')}><BanknotesIcon className="icone-navegacao" aria-hidden="true" /><span>Benefícios e comissões</span></button>}
           {permiteDp(sessao!.perfil) &&
             <button className={aba === 'Consolidação' ? 'ativo' : ''}
@@ -648,6 +656,8 @@ export default function PaginaInicial() {
               onClick={() => navegar('Consolidação')}><RectangleGroupIcon className="icone-navegacao" aria-hidden="true" /><span>Consolidação</span></button>}
           <button className={aba === 'Configurações' ? 'ativo' : ''}
             aria-label="Configurações" title="Configurações"
+            onPointerEnter={() => { void import('./componentes/Configuracoes').catch(() => undefined); }}
+            onFocus={() => { void import('./componentes/Configuracoes').catch(() => undefined); }}
             onClick={() => navegar('Configurações')}><Cog6ToothIcon className="icone-navegacao" aria-hidden="true" /><span>Configurações</span></button>
         </nav>
         <div className="rodape-lateral">

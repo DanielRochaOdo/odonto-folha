@@ -65,7 +65,6 @@ export function criarRotasUsuarios(deps: DependenciasUsuarios) {
     c.set('sessao', sessao);
     await proximo();
   };
-  app.use('/usuarios', exigirGestorUsuarios);
   app.use('/usuarios/*', exigirGestorUsuarios);
 
   app.get('/usuarios', async c => {
