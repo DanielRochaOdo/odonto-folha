@@ -144,10 +144,22 @@ export function criarRotasOperacionais(deps: DependenciasOperacionais) {
       return c.json({ erro: 'Somente DP/ADMIN abre competências' }, 403);
     const corpo = schemaNovaCompetencia.safeParse(await c.req.json().catch(() => null));
     if (!corpo.success) return c.json({ erro: 'Competência inválida' }, 400);
-    const nova = await deps.abrirNovaCompetencia(
-      corpo.data.ano, corpo.data.mes, sessao.usuarioId);
-    if (!nova) return c.json({ erro: 'Competência já existe' }, 409);
-    return c.json(nova, 201);
+    try {
+      const nova = await deps.abrirNovaCompetencia(
+        corpo.data.ano, corpo.data.mes, sessao.usuarioId);
+      if (!nova) return c.json({ erro: 'Competência já existe' }, 409);
+      return c.json(nova, 201);
+    } catch (erro) {
+      // A mensagem de consulta do Drizzle inclui os dados de todo o lote.
+      // Registrar apenas os campos técnicos da causa original.
+      const causa = erro instanceof Error && erro.cause instanceof Error ? erro.cause : erro;
+      const banco = causa as { code?: string; table?: string; column?: string; constraint?: string };
+      console.error('Falha na abertura de competência', {
+        tipo: causa instanceof Error ? causa.name : typeof causa,
+        codigo: banco?.code, tabela: banco?.table, coluna: banco?.column, restricao: banco?.constraint,
+      });
+      return c.json({ erro: 'Não foi possível criar a competência' }, 500);
+    }
   });
 
   app.post('/competencias/:id/vinculos', async c => {

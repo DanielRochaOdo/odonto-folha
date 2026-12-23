@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { CampoDinamico, Funcionario } from '@odontofolha/contracts';
 import { abrirCompetencia } from '../dominio/competencias';
 import { criarRotasOperacionais, type SessaoOperacional } from './operacionais';
@@ -19,6 +19,8 @@ function ambiente(sessao: SessaoOperacional | null = null, conflito = false) {
   let estado = abrirCompetencia({ competencia, funcionarios: [f], campos: [c],
     vinculos: [{ funcionarioId: 'v1', campoId: 'c1' }],
     gruposComissao: [{ grupoId: 'g1', responsavel: 'ADM', centroCustoId: centroAdmId }] });
+  const abrirNovaCompetencia = vi.fn(async (ano: number, mes: number) =>
+    ({ id: 'nova', ano, mes, revisao: 0 }));
   const app = criarRotasOperacionais({
     autenticar: async () => sessao,
     buscarCompetencia: async () => estado,
@@ -33,9 +35,9 @@ function ambiente(sessao: SessaoOperacional | null = null, conflito = false) {
       regrasDesconto: [], percentuaisDesconto: [], auditoria: [] }),
     listarCompetencias: async () => [{ id: '1', ano: 2026, mes: 10, revisao: estado.revisao,
       fechadaEm: estado.fechadaEm, fechadaComPendencias: estado.fechadaComPendencias }],
-    abrirNovaCompetencia: async (ano, mes) => ({ id: 'nova', ano, mes, revisao: 0 }),
+    abrirNovaCompetencia,
   });
-  return { app, consultar: () => estado };
+  return { app, abrirNovaCompetencia, consultar: () => estado };
 }
 const dp = { usuarioId: 'dp-exemplo', perfil: 'DP' as const, centrosCustoIds: [] };
 const adm = { usuarioId: 'adm-exemplo', perfil: 'CENTRO_CUSTO' as const,
@@ -91,6 +93,28 @@ describe('Rotas operacionais protegidas, sem banco real', () => {
         vinculado: false, versaoEsperada: 0 }),
     });
     expect(bloqueada.status).toBe(403);
+  });
+  it('informa falha de abertura e registra a causa técnica sem os dados do lote', async () => {
+    const a = ambiente(dp);
+    const causa = Object.assign(new Error('detalhe privado'), {
+      code: '23514', table: 'lancamentos_competencia', constraint: 'lancamentos_um_valor',
+    });
+    a.abrirNovaCompetencia.mockRejectedValueOnce(new Error('parâmetros privados', { cause: causa }));
+    const registro = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const resposta = await a.app.request('/api/competencias', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ano: 2026, mes: 12 }),
+      });
+      expect(resposta.status).toBe(500);
+      expect(await resposta.json()).toEqual({ erro: 'Não foi possível criar a competência' });
+      expect(registro).toHaveBeenCalledExactlyOnceWith('Falha na abertura de competência', {
+        tipo: 'Error', codigo: '23514', tabela: 'lancamentos_competencia',
+        coluna: undefined, restricao: 'lancamentos_um_valor',
+      });
+    } finally {
+      registro.mockRestore();
+    }
   });
   it('ADM lança zero, conclui sua comissão e fica bloqueado', async () => {
     const a = ambiente(adm);
