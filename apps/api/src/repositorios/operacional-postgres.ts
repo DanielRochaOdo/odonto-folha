@@ -3,6 +3,19 @@ import type { Funcionario, CampoDinamico, VinculoCampo, Lancamento } from '@odon
 import { and, desc, eq, inArray, isNull, sql, tabelas, type ConexaoFolha } from '@odontofolha/database';
 import type { DependenciasOperacionais } from '../rotas/operacionais';
 
+/** Limita os parâmetros de cada INSERT sem dividir a transação da competência. */
+function* emLotes<T>(itens: Iterable<T>) {
+  let lote: T[] = [];
+  for (const item of itens) {
+    lote.push(item);
+    if (lote.length === 1000) {
+      yield lote;
+      lote = [];
+    }
+  }
+  if (lote.length) yield lote;
+}
+
 /**
  * Repositório transacional do domínio.
  *
@@ -374,12 +387,22 @@ export function criarRepositorioPostgres(
    * de comissões anteriores. Bases de benefício ficam versionadas em tabela própria.
    */
   async function abrirNovaCompetencia(ano: number, mes: number, autorId: string) {
-    return db.transaction(async tx => {
+    const inicio = performance.now();
+    let inicioEtapa = inicio;
+    function concluirEtapa(etapa: string) {
+      const agora = performance.now();
+      console.info('Abertura de competência', { etapa,
+        duracaoMs: Math.round(agora - inicioEtapa), totalMs: Math.round(agora - inicio) });
+      inicioEtapa = agora;
+    }
+
+    const resultado = await db.transaction(async tx => {
       const [nova] = await tx.insert(t.competencias)
         .values({ ano, mes, criadaPor: autorId, revisao: 0 })
         .onConflictDoNothing({ target: [t.competencias.ano, t.competencias.mes] })
         .returning({ id: t.competencias.id });
       if (!nova) return null;
+      concluirEtapa('reserva da competência');
 
       const atual = ano * 12 + mes;
       const [vinculosAtivos, movimentos, camposAtivos, grupos, meses, basesBeneficio] = await Promise.all([
@@ -405,74 +428,80 @@ export function criarRepositorioPostgres(
           .orderBy(desc(t.competencias.ano), desc(t.competencias.mes)),
         tx.select().from(t.basesBeneficio),
       ]);
+      concluirEtapa('leitura dos cadastros');
+
+      // A consulta já ordena os movimentos do mais recente para o mais antigo.
+      const movimentoPorVinculo = new Map<string, typeof movimentos[number]>();
+      for (const movimento of movimentos) {
+        if (movimento.anoVigencia * 12 + movimento.mesVigencia <= atual &&
+          !movimentoPorVinculo.has(movimento.vinculoId))
+          movimentoPorVinculo.set(movimento.vinculoId, movimento);
+      }
       const contratos = vinculosAtivos.filter(({ vinculo }) =>
         Number(vinculo.admissao.slice(0, 4)) * 12 +
         Number(vinculo.admissao.slice(5, 7)) <= atual);
-      for (const { vinculo, pessoa } of contratos) {
-        const movimento = movimentos.find(m => m.vinculoId === vinculo.id &&
-          m.anoVigencia * 12 + m.mesVigencia <= atual);
-        await tx.insert(t.funcionariosCompetencia).values({
-          competenciaId: nova.id, vinculoId: vinculo.id, cpf: pessoa.cpf,
-          nome: pessoa.nome, admissao: vinculo.admissao,
-          empresaContratanteId: movimento?.empresaContratanteId ?? vinculo.empresaContratanteId,
-          empresaLotadoId: movimento?.empresaLotadoId ?? vinculo.empresaLotadoId,
-          setorLotacaoId: movimento?.setorLotacaoId ?? vinculo.setorLotacaoId,
-          cargo: movimento?.cargo ?? vinculo.cargo,
-          salarioContratual: movimento?.salarioContratual ?? vinculo.salarioContratual,
-        });
+      for (const lote of emLotes(contratos)) {
+        await tx.insert(t.funcionariosCompetencia).values(lote.map(({ vinculo, pessoa }) => {
+          const vigente = movimentoPorVinculo.get(vinculo.id) ?? vinculo;
+          return {
+            competenciaId: nova.id, vinculoId: vinculo.id, cpf: pessoa.cpf,
+            nome: pessoa.nome, admissao: vinculo.admissao,
+            empresaContratanteId: vigente.empresaContratanteId,
+            empresaLotadoId: vigente.empresaLotadoId,
+            setorLotacaoId: vigente.setorLotacaoId,
+            cargo: vigente.cargo, salarioContratual: vigente.salarioContratual,
+          };
+        }));
       }
+      concluirEtapa('funcionários');
+
       const grupoPorId = new Map(grupos.map(g => [g.id, g]));
       const campos = camposAtivos.filter(c => grupoPorId.has(c.grupoId) &&
         c.anoCriacao * 12 + c.mesCriacao <= atual);
       const camposPorId = new Map(campos.map(campo => [campo.id, campo]));
-      for (const campo of campos) {
-        await tx.insert(t.camposCompetencia).values({
+      for (const lote of emLotes(campos)) {
+        await tx.insert(t.camposCompetencia).values(lote.map(campo => ({
           competenciaId: nova.id, campoId: campo.id,
           visivelHistorico: true, edicaoBloqueada: false,
-        });
+        })));
       }
-      const camposIds = new Set(campos.map(c => c.id));
+      concluirEtapa('campos');
+
+      // Um vínculo manual herdado também pode constar no cadastro permanente.
+      // Unir as duas origens antes da gravação evita repetir comandos no banco.
       const funcionariosIds = new Set(contratos.map(v => v.vinculo.id));
-      const vinculosCampoIds = new Set<string>();
+      const vinculosPorChave = new Map<string, typeof t.vinculosCamposCompetencia.$inferInsert>();
       const chaveVinculoCampo = (vinculoId: string, campoId: string) =>
         `${vinculoId}:${campoId}`;
+      function incluirVinculo(vinculoId: string, campoId: string) {
+        if (!funcionariosIds.has(vinculoId) || !camposPorId.has(campoId)) return;
+        vinculosPorChave.set(chaveVinculoCampo(vinculoId, campoId), {
+          competenciaId: nova.id, vinculoId, campoId, ativo: true,
+        });
+      }
       const anterior = meses.find(m => m.id !== nova.id &&
         m.ano * 12 + m.mes < atual);
       if (anterior) {
         const copiados = await tx.select().from(t.vinculosCamposCompetencia)
           .where(and(eq(t.vinculosCamposCompetencia.competenciaId, anterior.id),
             eq(t.vinculosCamposCompetencia.ativo, true)));
-        for (const vinculo of copiados) {
-          if (!camposIds.has(vinculo.campoId) || !funcionariosIds.has(vinculo.vinculoId))
-            continue;
-          await tx.insert(t.vinculosCamposCompetencia).values({
-            competenciaId: nova.id, vinculoId: vinculo.vinculoId,
-            campoId: vinculo.campoId, ativo: true,
-          });
-          vinculosCampoIds.add(chaveVinculoCampo(vinculo.vinculoId, vinculo.campoId));
-        }
+        for (const vinculo of copiados) incluirVinculo(vinculo.vinculoId, vinculo.campoId);
       }
-      // O vínculo permanente existe mesmo sem competências anteriores. Ao abrir
-      // um mês, aplicar somente aos funcionários presentes no snapshot deste mês.
-      // Preservar também vínculos manuais herdados do mês anterior.
       const associados = await tx.select().from(t.vinculosGrupos);
-      const gruposPorFuncionario = new Map<string, Set<string>>();
+      const funcionariosPorGrupo = new Map<string, Set<string>>();
       for (const item of associados) {
-        const conjunto = gruposPorFuncionario.get(item.grupoId) ?? new Set<string>();
+        const conjunto = funcionariosPorGrupo.get(item.grupoId) ?? new Set<string>();
         conjunto.add(item.vinculoId);
-        gruposPorFuncionario.set(item.grupoId, conjunto);
+        funcionariosPorGrupo.set(item.grupoId, conjunto);
       }
       for (const campo of campos) {
-        const idsDoGrupo = gruposPorFuncionario.get(campo.grupoId);
+        const idsDoGrupo = funcionariosPorGrupo.get(campo.grupoId);
         if (!idsDoGrupo) continue;
-        for (const vinculoId of idsDoGrupo) {
-          if (!funcionariosIds.has(vinculoId)) continue;
-          await tx.insert(t.vinculosCamposCompetencia).values({
-            competenciaId: nova.id, vinculoId, campoId: campo.id, ativo: true,
-          }).onConflictDoNothing();
-          vinculosCampoIds.add(chaveVinculoCampo(vinculoId, campo.id));
-        }
+        for (const vinculoId of idsDoGrupo) incluirVinculo(vinculoId, campo.id);
       }
+      for (const lote of emLotes(vinculosPorChave.values()))
+        await tx.insert(t.vinculosCamposCompetencia).values(lote);
+      concluirEtapa('vínculos');
 
       // Registra na competência a versão recorrente vigente no momento da abertura.
       const basesVigentes = new Map<string, typeof basesBeneficio[number]>();
@@ -480,7 +509,7 @@ export function criarRepositorioPostgres(
         const campo = camposPorId.get(base.campoId);
         const chave = chaveVinculoCampo(base.vinculoId, base.campoId);
         if (!campo || grupoPorId.get(campo.grupoId)?.origem !== 'BENEFICIO' ||
-          !funcionariosIds.has(base.vinculoId) || !vinculosCampoIds.has(chave) ||
+          !vinculosPorChave.has(chave) ||
           base.anoInicio * 12 + base.mesInicio > atual) continue;
         const anterior = basesVigentes.get(chave);
         if (!anterior || base.anoInicio * 12 + base.mesInicio >
@@ -488,18 +517,20 @@ export function criarRepositorioPostgres(
           (base.anoInicio === anterior.anoInicio && base.mesInicio === anterior.mesInicio &&
             base.criadoEm > anterior.criadoEm)) basesVigentes.set(chave, base);
       }
-      if (basesVigentes.size) {
-        const basesParaCopiar = [...basesVigentes.values()];
-        const celulas = await tx.insert(t.celulasCompetencia).values(basesParaCopiar.map(base => ({
+      for (const lote of emLotes(basesVigentes.values())) {
+        const celulas = await tx.insert(t.celulasCompetencia).values(lote.map(base => ({
           competenciaId: nova.id, vinculoId: base.vinculoId, campoId: base.campoId,
           modo: 'total' as const,
         }))).returning({ id: t.celulasCompetencia.id,
           vinculoId: t.celulasCompetencia.vinculoId, campoId: t.celulasCompetencia.campoId });
-        const basePorChave = new Map(basesParaCopiar.map(base =>
-          [chaveVinculoCampo(base.vinculoId, base.campoId), base]));
+        if (celulas.length !== lote.length)
+          throw Object.assign(new Error('Quantidade de células diferente da quantidade de bases de benefício'),
+            { code: 'QUANTIDADE_CELULAS_DIVERGENTE' });
         await tx.insert(t.lancamentosCompetencia).values(celulas.map(celula => {
-          const base = basePorChave.get(chaveVinculoCampo(celula.vinculoId, celula.campoId));
-          if (!base) throw new Error('Base de benefício não encontrada para a competência');
+          const base = basesVigentes.get(chaveVinculoCampo(celula.vinculoId, celula.campoId));
+          if (!base)
+            throw Object.assign(new Error('Base de benefício não encontrada para a competência'),
+              { code: 'BASE_BENEFICIO_AUSENTE' });
           return {
             celulaId: celula.id, modo: 'total' as const,
             valorNumerico: base.valorNumerico, valorTextual: base.valorTextual,
@@ -507,25 +538,28 @@ export function criarRepositorioPostgres(
           };
         }));
       }
+      concluirEtapa('benefícios recorrentes');
 
-      const gruposComissao = new Set(campos.flatMap(c =>
-        grupoPorId.get(c.grupoId)?.origem === 'COMISSAO' ? [c.grupoId] : []));
-      for (const grupoId of gruposComissao) {
-        const grupo = grupoPorId.get(grupoId);
-        if (!grupo) continue;
-        await tx.insert(t.enviosComissoes).values({
-          competenciaId: nova.id, grupoId,
+      const gruposComCampo = new Set(campos.map(campo => campo.grupoId));
+      const comissoes = grupos.filter(grupo =>
+        grupo.origem === 'COMISSAO' && gruposComCampo.has(grupo.id));
+      for (const lote of emLotes(comissoes)) {
+        await tx.insert(t.enviosComissoes).values(lote.map(grupo => ({
+          competenciaId: nova.id, grupoId: grupo.id,
           responsavel: grupo.centroCustoNome ?? 'NENHUM',
           centroCustoId: grupo.centroCustoId,
           concluido: false, concluidoEm: null, concluidoPor: null,
-        });
+        })));
       }
+      concluirEtapa('envios de comissões');
       await tx.insert(t.auditoria).values({
         usuarioId: autorId, competenciaId: nova.id,
         entidade: 'COMPETENCIA', entidadeId: nova.id, acao: 'COMPETENCIA_ABERTA',
       });
       return { id: nova.id, ano, mes, revisao: 0 };
     });
+    concluirEtapa(resultado ? 'auditoria e confirmação' : 'competência já existente');
+    return resultado;
   }
 
   return { buscarCompetencia, salvarSeRevisao, funcionariosAtivos, nomesExportacao,
