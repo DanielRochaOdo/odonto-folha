@@ -193,8 +193,9 @@ export function criarRotasOperacionais(deps: DependenciasOperacionais) {
     await deps.reconciliarCamposRetroativos(id, sessao.usuarioId);
     const estado = await deps.buscarCompetencia(id);
     if (!estado) return c.json({ erro: 'Competência não encontrada' }, 404);
-    return c.json({ ...consolidarComBeneficios(estado, await deps.obterBeneficios(), await deps.funcionariosAtivos()),
-      revisao: estado.revisao, versaoBeneficios: (await deps.obterBeneficios()).versao,
+    const catalogo = await deps.obterBeneficios();
+    return c.json({ ...consolidarComBeneficios(estado, catalogo, await deps.funcionariosAtivos()),
+      revisao: estado.revisao, versaoBeneficios: catalogo.versao,
       envios: estado.envios, vinculos: estado.vinculos, nomes: await deps.nomesExportacao(),
       fechadaEm: estado.fechadaEm, fechadaPor: estado.fechadaPor,
       fechadaComPendencias: estado.fechadaComPendencias });

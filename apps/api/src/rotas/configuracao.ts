@@ -170,9 +170,10 @@ export function criarRotasConfiguracao(
     } catch (e) {
       const mensagem = e instanceof Error ? e.message : '';
       const conflito = mensagem.startsWith('Conflito:');
-      return c.json({ erro: conflito
-        ? 'Os valores foram alterados por outra pessoa. Atualize a grade.'
-        : mensagem || 'Não foi possível salvar os valores recorrentes.' }, conflito ? 409 : 400);
+      if (conflito) return c.json({ erro: 'Os valores foram alterados por outra pessoa. Atualize a grade.' }, 409);
+      if (/^(Benefício |Funcionário |Informe |Regra de desconto )/.test(mensagem))
+        return c.json({ erro: mensagem }, 400);
+      return c.json({ erro: 'Não foi possível salvar os valores recorrentes.' }, 500);
     }
   });
 

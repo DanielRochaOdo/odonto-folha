@@ -58,7 +58,7 @@ export default function ModalFuncionarioConsolidado({ linha, consolidado, compet
     return <div className="campo-cartao-consolidado" key={campo.id}>
       {editando && !consolidado.fechadaEm && !historico ? <label>
         <span>{campo.nome}{campo.campoOrigemDesconto ? ' (%)' : ''}</span>
-        <input key={`${consolidado.revisao}:${campo.id}`} className="editor-celula"
+        <input key={`${consolidado.revisao}:${consolidado.versaoBeneficios}:${campo.id}`} className="editor-celula"
           aria-label={`${campo.grupoNome} · ${campo.nome}${campo.campoOrigemDesconto ? ' percentual' : ''} de ${funcionario.nome}`}
           type={campo.tipo === 'data' ? 'date' : campo.tipo === 'horario' ? 'time' : 'text'}
           inputMode={mascara ? 'decimal' : undefined}
@@ -66,9 +66,13 @@ export default function ModalFuncionarioConsolidado({ linha, consolidado, compet
           onFocus={evento => { if (mascara) prepararMascaraParaEdicao(evento.currentTarget); }}
           onChange={evento => { if (mascara) atualizarMascaraComCursor(evento.currentTarget, mascara); }}
           onBlur={evento => {
-            const entrada = mascara ? mascaraFinal(evento.currentTarget.value, mascara) : evento.currentTarget.value;
-            evento.currentTarget.value = entrada;
-            void aoSalvar(linha, campo, entrada);
+            const input = evento.currentTarget;
+            const entrada = mascara ? mascaraFinal(input.value, mascara) : input.value;
+            input.value = entrada;
+            void aoSalvar(linha, campo, entrada).then(() => {
+              // Sem uma nova versão, o valor digitado ainda não foi confirmado.
+              if (input.isConnected) input.value = input.defaultValue;
+            });
           }}
           onKeyDown={evento => {
             if (evento.key === 'Escape') {
