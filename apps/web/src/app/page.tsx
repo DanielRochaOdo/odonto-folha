@@ -21,7 +21,7 @@ import Configuracoes from './componentes/Configuracoes';
 import PainelSetor from './componentes/PainelSetor';
 import CartaoFuncionarioConsolidado from './componentes/CartaoFuncionarioConsolidado';
 import ModalFuncionarioConsolidado from './componentes/ModalFuncionarioConsolidado';
-import type { CampoDinamico, Consolidacao, Linha } from './consolidacao';
+import { conferirSalvamento, type CampoDinamico, type Consolidacao, type Linha } from './consolidacao';
 import { atualizarMascaraComCursor, mascaraFinal,
   numeroDaMascara, prepararMascaraParaEdicao } from './mascaras';
 
@@ -381,9 +381,10 @@ export default function PaginaInicial() {
       ? String(consolidado.percentuaisDesconto[`${linha.funcionario.id}:${campo.id}`] ?? '')
       : anterior?.valor === null || anterior?.valor === undefined ? '' : String(anterior.valor);
     if (entrada === valorAnterior || anterior?.situacao === 'nao_aplicavel') return;
-    if (!entrada.trim()) { setErro('Para limpar use a ação específica de remover valor.'); return; }
     if ((campo.campoOrigemDesconto || campo.tipo === 'moeda' || campo.tipo === 'percentual') && valorAnterior !== '' &&
       numeroApi(entrada) === Number(valorAnterior)) return;
+    setFeedback('');
+    if (!entrada.trim()) { setErro('Para limpar use a ação específica de remover valor.'); return; }
     if (anterior?.quantidadeParcelas && !window.confirm(
       'Substituir as parcelas pelo total direto, preservando o histórico?')) return;
     const valor = campo.campoOrigemDesconto || campo.tipo === 'moeda' || campo.tipo === 'percentual'
@@ -406,7 +407,7 @@ export default function PaginaInicial() {
       caminho = '/api/beneficios/' + encodeURIComponent(competenciaSelecionada) + '/base';
       corpo = {
         funcionarioId: linha.funcionario.id, campoId: campo.id, valor,
-        versaoEsperada: consolidado.versaoBeneficios,
+        versaoEsperada: consolidado.versaoBeneficios, revisaoCompetencia: consolidado.revisao,
       };
     }
     setSalvando(true); setErro(''); setFeedback('Salvando...');
@@ -417,11 +418,12 @@ export default function PaginaInicial() {
         body: JSON.stringify(corpo),
       });
       if (!resposta.ok) throw new Error(await lerErro(resposta));
-      await atualizarConsolidacao(competenciaSelecionada);
+      await conferirSalvamento(() => atualizarConsolidacao(competenciaSelecionada),
+        campo, [linha.funcionario.id], valor);
       setFeedback('Valor salvo com sucesso');
     } catch (e) {
       setErro(e instanceof Error ? e.message : 'Não foi possível salvar');
-      setFeedback('Alteração não salva');
+      setFeedback('');
     } finally { setSalvando(false); }
   }
 
@@ -430,6 +432,7 @@ export default function PaginaInicial() {
       !selecionadosMassa.length || salvando) return;
     const campo = consolidado.colunas.find(c => c.id === campoMassaId);
     if (!campo) return;
+    setFeedback('');
     const funcionariosAplicaveis = idsSelecionadosAplicaveis(campo.id);
     if (!funcionariosAplicaveis.length || funcionariosAplicaveis.length !== selecionadosMassa.length) {
       setErro('Selecione apenas funcionarios vinculados ao campo escolhido.'); return;
@@ -448,15 +451,12 @@ export default function PaginaInicial() {
     setErro(''); setSalvando(true); setFeedback('Aplicando valor...');
     try {
       if (campo.origem === 'BENEFICIO') {
-        const respostaCatalogo = await fetch('/api/beneficios/catalogo',
-          { cache: 'no-store', credentials: 'include' });
-        if (!respostaCatalogo.ok) throw new Error(await lerErro(respostaCatalogo));
-        const catalogo = await respostaCatalogo.json() as { versao: number };
         const resposta = await fetch('/api/beneficios/' + encodeURIComponent(competenciaSelecionada) +
           '/valores-em-massa', {
           method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ funcionariosIds: funcionariosAplicaveis, campoId: campo.id,
-            valor, acao: 'base', versaoEsperada: catalogo.versao }),
+            valor, acao: 'base', versaoEsperada: consolidado.versaoBeneficios,
+            revisaoCompetencia: consolidado.revisao }),
         });
         if (!resposta.ok) throw new Error(await lerErro(resposta));
       } else {
@@ -468,12 +468,13 @@ export default function PaginaInicial() {
         });
         if (!resposta.ok) throw new Error(await lerErro(resposta));
       }
-      await atualizarConsolidacao(competenciaSelecionada);
+      await conferirSalvamento(() => atualizarConsolidacao(competenciaSelecionada),
+        campo, funcionariosAplicaveis, valor);
       setFeedback(`Valor aplicado a ${selecionadosMassa.length} funcionário(s).`);
       setSelecionadosMassa([]); setValorMassa('');
     } catch (e) {
       setErro(e instanceof Error ? e.message : 'Não foi possível aplicar os valores.');
-      setFeedback('Alteração não salva');
+      setFeedback('');
     } finally { setSalvando(false); }
   }
 
@@ -486,12 +487,14 @@ export default function PaginaInicial() {
         setCompetenciaSelecionada(null); setConsolidado(null); setAba('Painel');
         setModalFechamento(null); setErro(''); setFeedback('');
         salvarNavegacao('Painel', null);
-        return;
+        return null;
       }
       throw new Error(mensagem);
     }
-    setConsolidado(await resposta.json() as Consolidacao);
+    const atualizado = await resposta.json() as Consolidacao;
+    setConsolidado(atualizado);
     setModalFechamento(null);
+    return atualizado;
   }
 
   async function fecharCompetencia(confirmarPendencias = false) {
@@ -939,7 +942,7 @@ export default function PaginaInicial() {
           linha={linhaDetalhes} competenciaId={competenciaSelecionada}
           consolidado={consolidado} salvando={salvando} erro={erro} feedback={feedback}
           aoFechar={() => setFuncionarioDetalhesId(null)} aoSalvar={salvarCelula}
-          aoAtualizar={() => atualizarConsolidacao(competenciaSelecionada)} />
+          aoAtualizar={async () => { await atualizarConsolidacao(competenciaSelecionada); }} />
       )}
       {empresaResumo && consolidado && <div className="fechamento-sobreposicao"
         onKeyDown={evento => {

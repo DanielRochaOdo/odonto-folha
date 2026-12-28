@@ -1,4 +1,5 @@
 import { and, eq, sql, tabelas, type ConexaoFolha } from '@odontofolha/database';
+import { sincronizarBeneficios } from './sincronizar-beneficios';
 
 type Origem = 'BENEFICIO' | 'COMISSAO';
 type Responsavel = string;
@@ -272,13 +273,18 @@ export function criarConfiguracaoPostgres(conexao: ConexaoFolha) {
       if (!novas.length && !novosPercentuais.length)
         return { versao: versaoEsperada, salvos: 0 };
 
-      if (novas.length) await tx.insert(t.basesBeneficio).values(novas.map(entrada => ({
-        vinculoId: entrada.funcionarioId, campoId: entrada.campoId,
-        anoInicio: ano, mesInicio: mes,
-        valorNumerico: typeof entrada.valor === 'number' ? String(entrada.valor) : null,
-        valorTextual: typeof entrada.valor === 'string' ? entrada.valor : null,
-        autorId: autor,
-      })));
+      if (novas.length) {
+        const inseridas = await tx.insert(t.basesBeneficio).values(novas.map(entrada => ({
+          vinculoId: entrada.funcionarioId, campoId: entrada.campoId,
+          anoInicio: ano, mesInicio: mes,
+          valorNumerico: typeof entrada.valor === 'number' ? String(entrada.valor) : null,
+          valorTextual: typeof entrada.valor === 'string' ? entrada.valor : null,
+          autorId: autor,
+        }))).returning({ id: t.basesBeneficio.id });
+        await sincronizarBeneficios(tx, {
+          tipo: 'base', ids: inseridas.map(b => b.id), inicio: { ano, mes },
+        }, autor);
+      }
       if (novosPercentuais.length) await tx.insert(t.percentuaisDescontoBeneficio).values(
         novosPercentuais.map(entrada => ({ campoOrigemId: entrada.campoOrigemId,
           vinculoId: entrada.funcionarioId, percentual: String(entrada.percentual),

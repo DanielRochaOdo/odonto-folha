@@ -35,6 +35,7 @@ function ambiente(opcoes: { duplicada?: boolean; falharAuditoria?: boolean;
   const db = { transaction: async (executar: (tx: unknown) => Promise<unknown>) => {
     const pendentes: Escrita[] = [];
     const tx = {
+      execute: async () => ({ rows: [] }),
       select: () => ({ from: (tabela: unknown) => {
         const dados = leituras.get(tabela);
         if (!dados) throw new Error('Consulta inesperada na abertura');

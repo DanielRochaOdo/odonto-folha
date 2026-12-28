@@ -1,5 +1,6 @@
 import { eq, sql, tabelas, type ConexaoFolha } from '@odontofolha/database';
 import type { CatalogoBeneficios } from '../dominio/beneficios';
+import { sincronizarBeneficios } from './sincronizar-beneficios';
 
 export function criarBeneficiosPostgres(conexao: ConexaoFolha) {
   const db = conexao.db, t = tabelas;
@@ -54,7 +55,7 @@ export function criarBeneficiosPostgres(conexao: ConexaoFolha) {
 
   async function persistir(
     anterior: CatalogoBeneficios, novo: CatalogoBeneficios,
-    competenciaId: string, autorId: string,
+    competenciaId: string, autorId: string, revisaoEsperada: number,
   ): Promise<boolean> {
     const idsBase = new Set(anterior.bases.map(v => v.id));
     const idsExcecao = new Set(anterior.excecoes.map(v => v.id));
@@ -68,7 +69,7 @@ export function criarBeneficiosPostgres(conexao: ConexaoFolha) {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(9724101)`);
       const competenciaAberta = await tx.execute(sql`
         SELECT id FROM competencias
-        WHERE id = ${competenciaId} AND fechada_em IS NULL
+        WHERE id = ${competenciaId} AND fechada_em IS NULL AND revisao = ${revisaoEsperada}
         FOR UPDATE
       `);
       if (!competenciaAberta.rows.length) return false;
@@ -105,6 +106,12 @@ export function criarBeneficiosPostgres(conexao: ConexaoFolha) {
           mesInicio: v.inicio.mes, autorId, criadoEm: new Date(v.criadaEm),
         });
       }
+      if (basesNovas.length) await sincronizarBeneficios(tx, {
+        tipo: 'base', ids: basesNovas.map(b => b.id), inicio: basesNovas[0].inicio,
+      }, autorId);
+      if (excecoesNovas.length) await sincronizarBeneficios(tx, {
+        tipo: 'excecao', ids: excecoesNovas.map(e => e.id), inicio: excecoesNovas[0].competencia,
+      }, autorId);
       await tx.insert(t.auditoria).values({
         usuarioId: autorId, competenciaId, entidade: 'BENEFICIO',
         entidadeId: basesNovas[0]?.campoId ?? excecoesNovas[0]?.campoId ??

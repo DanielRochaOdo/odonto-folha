@@ -397,6 +397,8 @@ export function criarRepositorioPostgres(
     }
 
     const resultado = await db.transaction(async tx => {
+      // Evita fotografar uma versão anterior enquanto o catálogo está sendo salvo.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(9724101)`);
       const [nova] = await tx.insert(t.competencias)
         .values({ ano, mes, criadaPor: autorId, revisao: 0 })
         .onConflictDoNothing({ target: [t.competencias.ano, t.competencias.mes] })

@@ -11,11 +11,13 @@ type Beneficios = ReturnType<typeof criarBeneficiosPostgres>;
 const uuid = z.uuid();
 const valorSchema = z.object({
   funcionarioId: uuid, campoId: uuid,
+  revisaoCompetencia: z.number().int().nonnegative().optional(),
   valor: z.union([z.number().finite(), z.string().min(1)]),
   versaoEsperada: z.number().int().nonnegative(),
 }).strict();
 const valorMassaSchema = z.object({
   funcionariosIds: z.array(uuid).min(1).max(10000), campoId: uuid,
+  revisaoCompetencia: z.number().int().nonnegative().optional(),
   valor: z.union([z.number().finite(), z.string().min(1)]),
   acao: z.enum(['base', 'excecao']), versaoEsperada: z.number().int().nonnegative(),
 }).strict();
@@ -45,11 +47,14 @@ const confirmarSchema = z.object({
   }).strict(),
 }).strict();
 
-function motivo(error: unknown): { status: 400 | 409; texto: string } {
-  const mensagem = error instanceof Error ? error.message : 'Operação inválida';
-  return /Conflito|desatualizada|Competência fechada/.test(mensagem)
-    ? { status: 409, texto: 'Valores alterados; atualize a prévia antes de confirmar.' }
-    : { status: 400, texto: mensagem };
+function motivo(error: unknown): { status: 400 | 409 | 500; texto: string } {
+  const mensagem = error instanceof Error ? error.message : '';
+  if (/^(Conflito|Prévia desatualizada|Competência fechada)/.test(mensagem))
+    return { status: 409, texto: 'Valores alterados. Atualize a competência antes de confirmar.' };
+  // Erros do driver podem incluir a consulta e os parâmetros.
+  if (/^(Benefício |Funcionário |Somente |O valor |Desconto automático |Percentual |Reajuste |Informe |Prévia )/.test(mensagem))
+    return { status: 400, texto: mensagem };
+  return { status: 500, texto: 'Não foi possível concluir a operação de benefício.' };
 }
 
 export function criarRotasBeneficios(
@@ -84,7 +89,7 @@ export function criarRotasBeneficios(
         valor, { id: c.get('sessao').usuarioId, perfil: c.get('sessao').perfil },
         versaoEsperada);
       const ok = await deps.beneficios.persistir(
-        anterior, novo, competenciaId, c.get('sessao').usuarioId);
+        anterior, novo, competenciaId, c.get('sessao').usuarioId, parsed.data.revisaoCompetencia ?? estado.revisao);
       return ok ? c.json({ versao: novo.versao, recorrente: true })
         : c.json({ erro: 'Competência fechada ou catálogo alterado; atualize e tente novamente.' }, 409);
     } catch (e) {
@@ -104,7 +109,7 @@ export function criarRotasBeneficios(
         valor, { id: c.get('sessao').usuarioId, perfil: c.get('sessao').perfil },
         versaoEsperada);
       const ok = await deps.beneficios.persistir(
-        anterior, novo, competenciaId, c.get('sessao').usuarioId);
+        anterior, novo, competenciaId, c.get('sessao').usuarioId, parsed.data.revisaoCompetencia ?? estado.revisao);
       return ok ? c.json({ versao: novo.versao, recorrente: false })
         : c.json({ erro: 'Competência fechada ou catálogo alterado; atualize e tente novamente.' }, 409);
     } catch (e) {
@@ -124,7 +129,7 @@ export function criarRotasBeneficios(
         funcionarioId, campoOrigemId, percentual,
         { id: c.get('sessao').usuarioId, perfil: c.get('sessao').perfil }, versaoEsperada);
       const ok = await deps.beneficios.persistir(
-        anterior, novo, competenciaId, c.get('sessao').usuarioId);
+        anterior, novo, competenciaId, c.get('sessao').usuarioId, estado.revisao);
       return ok ? c.json({ versao: novo.versao, recorrente: true })
         : c.json({ erro: 'Competência fechada ou catálogo alterado; atualize e tente novamente.' }, 409);
     } catch (e) {
@@ -150,7 +155,7 @@ export function criarRotasBeneficios(
             parsed.data.valor, { id: c.get('sessao').usuarioId, perfil: c.get('sessao').perfil }, novo.versao);
       }
       const ok = await deps.beneficios.persistir(anterior, novo, competenciaId,
-        c.get('sessao').usuarioId);
+        c.get('sessao').usuarioId, parsed.data.revisaoCompetencia ?? estado.revisao);
       return ok ? c.json({ versao: novo.versao, salvos: novo.versao - anterior.versao })
         : c.json({ erro: 'Competência fechada ou catálogo alterado; atualize e tente novamente.' }, 409);
     } catch (e) {
@@ -182,7 +187,7 @@ export function criarRotasBeneficios(
       const novo = confirmarReajuste(anterior, estado, parsed.data.previa,
         { id: c.get('sessao').usuarioId, perfil: c.get('sessao').perfil });
       const ok = await deps.beneficios.persistir(
-        anterior, novo, competenciaId, c.get('sessao').usuarioId);
+        anterior, novo, competenciaId, c.get('sessao').usuarioId, estado.revisao);
       return ok ? c.json({ versao: novo.versao, afetados: parsed.data.previa.linhas.length })
         : c.json({ erro: 'Competência fechada ou catálogo alterado; atualize e tente novamente.' }, 409);
     } catch (e) {
